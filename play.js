@@ -235,12 +235,37 @@ const PLAY = (() => {
     for (let k = 0; k < STRIPS * 2; k++) seaStep(.02); seaStep(0)
   }
   function seaStep(dt) { // one strip of the next picture; when it is complete, fade toward it
-    SEA.clock += dt; if (!SEA.strip) SEA.uT.value = SEA.clock; const t = SEA.rt[2], h = SH / STRIPS; t.scissorTest = true; t.scissor.set(0, SEA.strip * h, SW, h); const sh = R.shadowMap.autoUpdate; R.shadowMap.autoUpdate = false; R.setRenderTarget(t); R.render(SEA.scene, SEA.cam); R.setRenderTarget(null); R.shadowMap.autoUpdate = sh;
+    SEA.clock += dt; if (!SEA.strip) SEA.uT.value = SEA.clock; const t = SEA.rt[2], h = SH / STRIPS; t.scissorTest = true; t.scissor.set(0, SEA.strip * h, SW, h); R.setRenderTarget(t); R.render(SEA.scene, SEA.cam); R.setRenderTarget(null);
     if (++SEA.strip === STRIPS) { SEA.strip = 0; SEA.rt.unshift(SEA.rt.pop()); SEA.A.value = SEA.rt[1].texture; SEA.B.value = SEA.rt[0].texture } SEA.mixAB.value = SEA.strip / STRIPS
   }
-  function wet(m) { m.onBeforeCompile = p => { for (const k of ['uSea', 'A', 'B', 'mixAB']) p.uniforms[k === 'A' || k === 'B' ? 'sea' + k : k] = SEA[k]; p.vertexShader = 'varying vec2 vSea;\n' + p.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vSea = (modelMatrix * vec4(position, 1.)).xz;'); p.fragmentShader = p.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D seaA, seaB; uniform float uSea, mixAB; varying vec2 vSea;').replace('#include <map_fragment>', 'vec4 ink = mapTexelToLinear(texture2D(map, vUv)); if (uSea > .5) { vec2 w = vSea / vec2(10., 27.) + .5; vec3 k = mix(texture2D(seaA, w).rgb, texture2D(seaB, w).rgb, mixAB); diffuseColor.rgb = mix(k * k, ink.rgb, ink.a); } else diffuseColor.rgb *= ink.rgb;') }; return m }
+  const LITE = { felt: { value: null }, floor: { value: null } };
+  function baked(m, lite, span, sea) { // span: world width and depth the light map covers
+    m.onBeforeCompile = p => {
+      p.uniforms.lite = lite; if (sea) for (const k of ['uSea', 'A', 'B', 'mixAB']) p.uniforms[k === 'A' || k === 'B' ? 'sea' + k : k] = SEA[k];
+      p.vertexShader = 'varying vec2 vSea;\n' + p.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vSea = (modelMatrix * vec4(position, 1.)).xz;');
+      p.fragmentShader = p.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D lite; varying vec2 vSea;' + (sea ? 'uniform sampler2D seaA, seaB; uniform float uSea, mixAB;' : '')).replace('#include <map_fragment>', 'vec4 ink = mapTexelToLinear(texture2D(map, vUv));' + (sea ? ' if (uSea > .5) { vec2 w = vSea / vec2(10., 27.) + .5; vec3 k = mix(texture2D(seaA, w).rgb, texture2D(seaB, w).rgb, mixAB); diffuseColor.rgb = mix(k * k, ink.rgb, ink.a); } else' : '') + ` diffuseColor.rgb *= ink.rgb; diffuseColor.rgb *= 2. * texture2D(lite, vec2(vSea.x / ${span[0]}. + .5, .5 - vSea.y / ${span[1]}.)).rgb;`)
+    }; m.customProgramCacheKey = () => span + '|' + !!sea; return m
+  }
+  function bake(sun) { // photograph the light and the fixed shadows on each surface from just above it, then switch live shadows off
+    const gone = [...dice, cane, chips, fly, marks, rack, puck], was = gone.map(o => o.visible); gone.forEach(o => o.visible = false); const tm = R.toneMapping, oe = R.outputEncoding; R.toneMapping = THREE.NoToneMapping; R.outputEncoding = THREE.LinearEncoding;
+    const shoot = (list, y, w, d, pw, ph) => { const t = new THREE.WebGLRenderTarget(pw, ph), c = new THREE.OrthographicCamera(-w / 2, w / 2, d / 2, -d / 2, .001, .12), keep = list.map(m => m.material), grey = new THREE.MeshPhongMaterial({ color: new THREE.Color(.5, .5, .5), specular: '#000', dithering: true, fog: false }); c.position.set(0, y + .05, 0); c.up.set(0, 0, -1); c.lookAt(0, y, 0); list.forEach(m => m.material = grey); R.setRenderTarget(t); R.render(S, c); R.setRenderTarget(null); list.forEach((m, i) => m.material = keep[i]); return t.texture };
+    LITE.felt.value = shoot(felt, 0, 10, 27, 512, 1382); LITE.floor.value = shoot([floorMesh], -4.6, 90, 90, 1024, 1024); R.toneMapping = tm; R.outputEncoding = oe; gone.forEach((o, i) => o.visible = was[i]);
+    sun.castShadow = false; R.shadowMap.enabled = false; S.traverse(m => { if (m.isMesh) { m.receiveShadow = false; for (const x of [].concat(m.material)) x.needsUpdate = true } })
+  }
+  // Moving things cast a flattened copy of themselves, as the lamp would project it onto the cloth
+  const LAMP = [-5, 34, 7], casts = []; function caster(geo, of) { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: .4, depthWrite: false, fog: false, toneMapped: false })); m.matrixAutoUpdate = false; m.frustumCulled = false; m.renderOrder = 0; S.add(m); casts.push([m, of]) }
+  let flat; function cast() { if (!flat) { const [x, y, z] = LAMP, g = .014, k = y - g; flat = new THREE.Matrix4().set(k, -x, 0, x * g, 0, k - y, 0, y * g, 0, -z, k, z * g, 0, -1, 0, g + k) } for (const [m, o] of casts) { m.visible = o.visible; if (!o.visible) continue; o.updateMatrixWorld(true); m.matrix.multiplyMatrices(flat, o.matrixWorld); m.matrixWorldNeedsUpdate = true } }
+  // Steady camera: keep the finished table as a picture and redraw only what moves on top of it
+  let plate = null, plateOk = false, noPlate = false; const solid = [];
+  function layered() {
+    const k = R.getPixelRatio(), el = R.domElement, w = el.width, hh = el.height, moving = new Set([...dice, cane, chips, fly, marks, rack, puck, ...casts.map(c => c[0])]), all = S.children.filter(o => !o.isLight && o.visible), dyn = all.filter(o => moving.has(o)), fixed = all.filter(o => !moving.has(o)), bg = S.background;
+    if (!plate) { plate = { scene: new THREE.Scene(), cam: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), t: { value: null }, depth: new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide }) }; const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: { t: plate.t }, depthTest: false, depthWrite: false, vertexShader: 'varying vec2 v; void main(){ v = uv; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: 'uniform sampler2D t; varying vec2 v; void main(){ gl_FragColor = vec4(texture2D(t, v).rgb, 1.); }' })); q.frustumCulled = false; plate.scene.add(q) }
+    if (!plateOk || plate.w !== w || plate.h !== hh) { dyn.forEach(o => o.visible = false); R.render(S, cam); dyn.forEach(o => o.visible = true); if (plate.w !== w || plate.h !== hh) { if (plate.t.value) plate.t.value.dispose(); const t = plate.t.value = new THREE.DataTexture(new Uint8Array(w * hh * 3), w, hh, THREE.RGBFormat); t.unpackAlignment = 1; t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.NearestFilter; plate.w = w; plate.h = hh } const gl = R.getContext(), first = !plate.seen; if (first) while (gl.getError()); R.copyFramebufferToTexture(new THREE.Vector2(0, 0), plate.t.value); if (first && gl.getError()) { noPlate = true; return R.render(S, cam) } plate.seen = plateOk = true }
+    R.autoClear = false; R.clear(); R.render(plate.scene, plate.cam); R.clearDepth(); S.background = null;
+    all.forEach(o => o.visible = solid.includes(o)); S.overrideMaterial = plate.depth; R.render(S, cam); S.overrideMaterial = null; fixed.forEach(o => o.visible = false); dyn.forEach(o => o.visible = true); R.render(S, cam); fixed.forEach(o => o.visible = true); S.background = bg; R.autoClear = true
+  }
   // Moving water: about 30 frames a second, only while the table is on screen and nothing else is drawing
-  let tideAt = 0; function tide(now) { requestAnimationFrame(tide); if (!TH.flow || still || document.hidden || document.body.dataset.tab !== 'play') return; const dt = now - tideAt; if (dt < 45) return; tideAt = now; if (!ready || !SEA.rt || busy) return; seaStep(Math.min(.1, dt / 1000) * .294); if (busy || fly.children.length) return; R.shadowMap.autoUpdate = false; draw(); R.shadowMap.autoUpdate = true }
+  let tideAt = 0; function tide(now) { requestAnimationFrame(tide); if (!TH.flow || still || document.hidden || document.body.dataset.tab !== 'play') return; const dt = now - tideAt; if (dt < 45) return; tideAt = now; if (!ready || !SEA.rt || busy) return; seaStep(Math.min(.1, dt / 1000) * .294); if (busy || fly.children.length) return; draw() }
   function dress() { // print the cloth in the chosen colorway
     TH = THEMES[theme] || THEMES.green; SEA.uSea.value = TH.sea ? 1 : 0; if (TH.sea && R && !SEA.rt) seaInit(); if (!felt.length) return; const set = (m, t) => { if (m.map) m.map.dispose(); m.map = t; m.needsUpdate = true }, L = tex(layout());
     set(felt[0].material, L); felt[1].material.map = L; felt[1].material.needsUpdate = true; set(felt[2].material, tex(middle())); set(wall.material, tex(rubber(), 1.5, 1.5))
@@ -293,7 +318,7 @@ const PLAY = (() => {
   function paintDice() { if (!dieM) return; const [a, b, e, p, f, solid] = DICE[look2.dice] || DICE.ruby, o = dieM.outer, n = dieM.inner; o.color.set(a).convertSRGBToLinear(); n.color.set(b).convertSRGBToLinear(); o.emissive.set(e).convertSRGBToLinear(); o.roughness = f ? .6 : .05; o.clearcoat = f ? .1 : solid ? .35 : look2.dice === 'ruby' ? .55 : 1; o.envMapIntensity = n.envMapIntensity = solid ? .16 : look2.dice === 'ruby' ? .28 : .42; o.opacity = solid || look2.dice === 'ivory' ? 1 : f ? .94 : look2.dice === 'smoke' ? .9 : look2.dice === 'ruby' ? .88 : .84; dieM.dot.color.set(p || '#fffdf8').convertSRGBToLinear(); dieM.dot.emissive.set(p ? '#000' : '#55504a'); if (p === '#ffffff') dieM.dot.emissive.set('#55504a'); for (const m of [o, n, dieM.dot]) m.needsUpdate = true }
 
   /* ---------- scene ---------- */
-  let R, S, cam, ray, wall, floorM, dieM, felt = [], dice = [], chips, fly, marks, placard, puck, rack, cane, fit, pend = null, flying = 0, alive = false, tw = [], ready = false;
+  let R, S, cam, ray, wall, floorM, floorMesh, dieM, felt = [], dice = [], chips, fly, marks, placard, puck, rack, cane, fit, pend = null, flying = 0, alive = false, tw = [], ready = false;
   const H = 13.5, Z0 = 2.7, DS = .84, HOME = [[-.46, 12.8], [.46, 12.8]];
   const tex = (c, rx, ry) => { const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 8; if (rx) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry) } return t };
   const DIR = () => [new THREE.Vector3(1, 0, 0), new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, -1)], FV = [3, 4, 1, 6, 2, 5];
@@ -311,19 +336,19 @@ const PLAY = (() => {
     es.add(new THREE.Mesh(new THREE.BoxGeometry(40, 24, 40), new THREE.MeshBasicMaterial({ color: '#150c08', side: THREE.BackSide }))); for (const x of [-9, 0, 9]) panel(5, 14, x, 11, 0, '#ffe9c4', 2.1); panel(18, 4, 0, 4, -18, '#ffb45c', 1); panel(10, 5, -18, 3, 2, '#ff6f5c', .6); panel(10, 5, 18, 3, 2, '#7fb4ff', .6); panel(16, 5, 0, 6, 18, '#fff0d8', .8);
     const pg = new THREE.PMREMGenerator(R); S.environment = pg.fromScene(es, .03).texture; pg.dispose();
     S.add(new THREE.HemisphereLight('#fff1d8', '#4a2c22', .5));
-    const sp = new THREE.SpotLight('#ffedcc', 1.35, 90, .6, .75, 0); sp.position.set(-5, 34, 7); sp.target.position.set(0, 0, 0); sp.castShadow = true; sp.shadow.mapSize.set(1536, 1536); sp.shadow.camera.near = 10; sp.shadow.camera.far = 60; sp.shadow.bias = -.0006; S.add(sp, sp.target);
+    const sp = new THREE.SpotLight('#ffedcc', 1.35, 90, .6, .75, 0); sp.position.set(-5, 34, 7); sp.target.position.set(0, 0, 0); sp.castShadow = true; sp.shadow.mapSize.set(2048, 2048); sp.shadow.camera.near = 10; sp.shadow.camera.far = 60; sp.shadow.bias = -.0006; S.add(sp, sp.target);
     // felt
-    const mk = (c, w, h, z, flip) => { const f = tex(fuzz(800, Math.round(80 * h))); f.encoding = THREE.LinearEncoding; const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), wet(new THREE.MeshPhongMaterial({ bumpMap: f, bumpScale: .012, specular: '#000000', shininess: 1, emissive: '#000000' }))); m.rotation.set(-Math.PI / 2, 0, flip ? Math.PI : 0); m.position.z = z; m.receiveShadow = true; S.add(m); felt.push(m) };
+    const mk = (c, w, h, z, flip) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), baked(new THREE.MeshBasicMaterial(), LITE.felt, [10, 27], true)); m.rotation.set(-Math.PI / 2, 0, flip ? Math.PI : 0); m.position.z = z; m.receiveShadow = true; S.add(m); felt.push(m) };
     mk(0, 10, 10.8, Z0 + 5.4); mk(0, 10, 10.8, -Z0 - 5.4, true); mk(0, 10, Z0 * 2, 0);
     // rubber diamond wall, lacquered mahogany rail with chip grooves, brass trim, padded leather
     wall = ring(5, H, 1.2, .3, 0, 1.5, new THREE.MeshPhongMaterial({ specular: '#161616', shininess: 12 })); dress();
     const [wc, wg] = cv(1024, 1024); wg.fillStyle = '#5a2310'; wg.fillRect(0, 0, 1024, 1024); for (let i = 0; i < 1500; i++) { wg.strokeStyle = Math.random() < .55 ? `rgba(28,8,2,${.1 + Math.random() * .25})` : `rgba(186,92,40,${.05 + Math.random() * .13})`; wg.lineWidth = .6 + Math.random() * 2.4; const x = Math.random() * 1024, w = 18 * Math.random(); wg.beginPath(); wg.moveTo(x, 0); wg.bezierCurveTo(x + w, 340, x - w, 680, x, 1024); wg.stroke() }
-    const lac = k => new THREE.MeshPhysicalMaterial({ map: tex(wc, k, k), roughness: .42, clearcoat: .9, clearcoatRoughness: .12 }), brass = new THREE.MeshStandardMaterial({ color: '#c9973f', metalness: 1, roughness: .24 }), slot = new THREE.MeshStandardMaterial({ color: '#170703', roughness: .9, envMapIntensity: .2 });
+    const lac = k => new THREE.MeshStandardMaterial({ map: tex(wc, k, k), roughness: .3 }), brass = new THREE.MeshStandardMaterial({ color: '#c9973f', metalness: 1, roughness: .24 }), slot = new THREE.MeshStandardMaterial({ color: '#170703', roughness: .9, envMapIntensity: .2 });
     ring(5.25, H + .25, 1.4, 1.0, 1.45, .16, lac(.11), .05); for (const g of [.14, .56]) ring(5.25 + g, H + .25 + g, 1.4 + g, .32, 1.655, .012, slot); ring(6.22, H + 1.22, 2.3, .07, 1.5, .2, brass);
     const [hc, hg] = cv(256, 256); hg.fillStyle = '#808080'; hg.fillRect(0, 0, 256, 256); for (let i = 0; i < 2600; i++) { hg.strokeStyle = Math.random() < .5 ? 'rgba(0,0,0,.35)' : 'rgba(255,255,255,.28)'; hg.beginPath(); hg.arc(Math.random() * 256, Math.random() * 256, 2 + Math.random() * 4, Math.random() * 6, Math.random() * 6 + 2); hg.stroke() } const ht = tex(hc, .7, .7); ht.encoding = THREE.LinearEncoding;
-    ring(6.5, H + 1.5, 2.5, .62, 1.15, .4, new THREE.MeshPhongMaterial({ color: '#2f130d', specular: '#1c1512', shininess: 14, bumpMap: ht, bumpScale: .03 }), .2); ring(6.1, H + 1.1, 2, .7, -4.6, 5.6, lac(.09));
+    ring(6.5, H + 1.5, 2.5, .62, 1.15, .4, new THREE.MeshPhongMaterial({ color: '#2f130d', specular: '#1c1512', shininess: 14, bumpMap: ht, bumpScale: .03 }), .2); ring(6.1, H + 1.1, 2, .7, -4.6, 5.6, new THREE.MeshPhongMaterial({ map: tex(wc, .09, .09), specular: '#1a100a', shininess: 20 })); S.children.forEach(o => { if (o.geometry && o.geometry.type === 'ExtrudeGeometry') solid.push(o) });
     // casino carpet: a dark damask, woven and softly lit
-    floorM = new THREE.MeshPhongMaterial({ specular: '#000000', shininess: 1 }); const fl = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), floorM); fl.rotation.x = -Math.PI / 2; fl.position.y = -4.6; fl.receiveShadow = true; S.add(fl); carpet();
+    floorM = baked(new THREE.MeshBasicMaterial(), LITE.floor, [90, 90]); const fl = floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), floorM); fl.rotation.x = -Math.PI / 2; fl.position.y = -4.6; fl.receiveShadow = true; S.add(fl); carpet();
     const SC = [['#ffb02e', '#b3122a'], ['#37c6e8', '#1b2f86'], ['#ff5d8f', '#5a1280'], ['#8be05a', '#0d5a4b']];
     for (let i = 0; i < 12; i++) {
       const [a, b] = SC[i % 4], [c, g] = cv(128, 200), gr = g.createLinearGradient(0, 0, 0, 200); gr.addColorStop(0, a); gr.addColorStop(1, b); g.fillStyle = gr; g.fillRect(0, 0, 128, 200); g.fillStyle = '#fff8e0'; for (let r = 0; r < 3; r++)g.fillRect(10 + r * 38, 78, 32, 64); g.fillStyle = b; for (let r = 0; r < 3; r++) { g.beginPath(); g.arc(26 + r * 38, 110, 11, 0, 7); g.fill() } g.fillStyle = '#fff3c4'; g.fillRect(14, 16, 100, 34);
@@ -355,14 +380,15 @@ const PLAY = (() => {
     for (let i = 0; i <= SEG; i++) { const c = cu.getPointAt(i / SEG), d = i / SEG * len, node = d > 4.4 ? Math.max(0, 1 - Math.abs(((d - 4.4) % 1.9) - .95) / .09) : 0, w = (.058 + .05 * Math.min(1, d / 14)) * (1 + .14 * node) * Math.min(1, .55 + d * 4); for (let k = 0; k <= 12; k++) { const j = i * 13 + k; cp.setXYZ(j, c.x + cr.getX(j) * w, c.y + cr.getY(j) * w, c.z + cr.getZ(j) * w) } }
     const [cc, kg] = cv(2048, 32); const kgr = kg.createLinearGradient(0, 0, 2048, 0); kgr.addColorStop(0, '#8a5320'); kgr.addColorStop(.25, '#c98f46'); kgr.addColorStop(1, '#dcae68'); kg.fillStyle = kgr; kg.fillRect(0, 0, 2048, 32); for (let i = 0; i < 900; i++) { kg.fillStyle = `rgba(70,32,6,${Math.random() * .2})`; kg.fillRect(Math.random() * 2048, Math.random() * 32, 20 + Math.random() * 90, 1) } for (let d = 5.35; d < len; d += 1.9) { kg.fillStyle = 'rgba(60,26,6,.75)'; kg.fillRect(d / len * 2048 - 3, 0, 6, 32) }
     cane = new THREE.Mesh(cg, new THREE.MeshPhysicalMaterial({ map: tex(cc), roughness: .35, clearcoat: .7, clearcoatRoughness: .2 })); cane.castShadow = true; cane.visible = false; S.add(cane);
+    dice.forEach(d => caster(d.children[1].geometry, d)); caster(cane.geometry, cane); bake(sp);
     ready = true; requestAnimationFrame(tide); homeDice(); size(); refresh(); cane.visible = true; R.compile(S, cam); cane.visible = false;
   }
   function homeDice() { dice.forEach((d, i) => { d.position.set(HOME[i][0], DS / 2, HOME[i][1]); d.quaternion.copy(UP(vals[i])); d.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), i ? -.2 : .25)) }) }
   // Full screen sharpness while the table is still; fewer pixels while things move, fewer again if the phone can't keep up
-  let quick = 2, moving = false; try { quick = +localStorage.getItem('craps-quick') || 2 } catch (e) { }
+  let quick = 3, moving = false; try { quick = +localStorage.getItem('craps-q2') || 3 } catch (e) { }
   const ratio = () => { const top = devicePixelRatio || 1; return look2.gfx === 'sharp' ? Math.min(top, 3) : look2.gfx === 'smooth' ? Math.min(top, moving ? 1.25 : 2) : Math.min(top, moving ? quick : 3) };
   function motion(on) { if (moving === on || !ready) return; moving = on; const k = ratio(); if (Math.abs(R.getPixelRatio() - k) > .01) { R.setPixelRatio(k); draw() } }
-  function pace(L) { if (look2.gfx !== 'auto' || L.length < 30 || quick <= 1.5) return; const late = L.slice(4).filter(d => d > 21).length / (L.length - 4); if (late > .3) { quick -= .25; try { localStorage.setItem('craps-quick', quick) } catch (e) { } } }
+  function pace(L) { if (look2.gfx !== 'auto' || L.length < 30 || quick <= 1.5) return; const late = L.slice(4).filter(d => d > 21).length / (L.length - 4); if (late > .3) { quick -= late > .6 ? .5 : .25; try { localStorage.setItem('craps-q2', quick) } catch (e) { } } }
   function size() {
     if (!ready) return; const w = $('stage').clientWidth, h = $('stage').clientHeight; if (!w || !h) return; const all = look2.cam === 'whole'; R.setPixelRatio(ratio()); R.setSize(w, h, false); cam.aspect = w / h; cam.fov = all ? 44 : 38; cam.updateProjectionMatrix();
     // 'whole' holds one steady view of both ends; 'follow' frames your half and chases the dice
@@ -372,7 +398,7 @@ const PLAY = (() => {
       if (hit) { const q = felt4.map(p => p.clone().project(c)), area = Math.abs(q.reduce((a, p, i) => { const n = q[(i + 1) % 4]; return a + p.x * n.y - n.x * p.y }, 0)); if (area > top) { top = area; best = hit } } }
     fit = best || fit; if (!busy) { cam.position.copy(fit.p); look.copy(fit.t); cam.lookAt(look) } draw()
   }
-  let look; const draw = () => { if (ready) R.render(S, cam) };
+  let look; const draw = () => { if (!ready) return; cast(); if ((busy || fly.children.length) && look2.cam === 'whole' && !noPlate) layered(); else { plateOk = false; R.render(S, cam) } };
 
   /* ---------- chips ---------- */
   const tops = {}, sides = {};
@@ -554,7 +580,7 @@ const PLAY = (() => {
     const go = now => {
       const u = X((now - t0) / D, 0, 1), inn = sm(u, 0, .17), j = sm(u, .17, .38), e = sm(u, .37, .87), out = sm(u, .87, 1), cm = sm(u, .26, .8);
       if (e > 0) C.lerpVectors(B, E, e); else C.lerpVectors(A, B, j); C.x += Math.sin(e * Math.PI) * .35; let lift = 0; for (const [x, z, h] of heaps) { const d = Math.hypot((C.x - x) / 1.4, (C.z - z) / 1.15), f = X((1.75 - d) * 1.4, 0, 1); lift = Math.max(lift, h * f * f * (3 - 2 * f)) } lift *= Math.min(1, e * 9, (1 - e) * 9);
-      dice.forEach((d, i) => { T.set(C.x + slot(i), DS / 2 + lift, C.z); const g = i === far ? sm(u, .12, .24) : sm(u, .31, .39); d.position.lerpVectors(d0[i][0], T, g); if (out > 0) d.position.copy(d1[i][0]); THREE.Quaternion.slerp(d0[i][1], d1[i][1], d.quaternion, sm(u, .18, .6)); if (e > 0 && e < 1) d.rotateOnWorldAxis(new V(0, 1, 0), Math.sin(u * 60 + i * 2) * .035) });
+      dice.forEach((d, i) => { T.set(C.x + slot(i), DS / 2 + lift, C.z); const g = i === far ? sm(u, .12, .24) : sm(u, .31, .39); d.position.lerpVectors(d0[i][0], T, g); if (out > 0) d.position.copy(d1[i][0]); d.quaternion.slerpQuaternions(d0[i][1], d1[i][1], sm(u, .18, .6)); if (e > 0 && e < 1) d.rotateOnWorldAxis(new V(0, 1, 0), Math.sin(u * 60 + i * 2) * .035) });
       const away = 1 - inn + out; cane.visible = true; cane.position.set(C.x - away * 9, lift + away * 4.2, C.z - away * .5); cane.rotation.y = X((C.z - 1) * -.008, -.09, .09);
       if (u > .17 && !scraped) { scraped = 1; for (let k = 0; k < 13; k++) tick(k * .1 / sp, .06, 700 + Math.random() * 500) } if (u > .66 && !paid) { paid = 1; settleChips(sp) }
       cam.position.lerpVectors(p0, fit.p, cm); look.lerpVectors(l0, fit.t, cm); cam.lookAt(look); draw();
