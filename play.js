@@ -67,12 +67,21 @@ const PLAY = (() => {
   let ac, talking = [];
   // 'ambient' lets the phone mix this with music or video from other apps instead of one cutting the other off
   const fresh2 = () => { try { if (navigator.audioSession) navigator.audioSession.type = 'ambient' } catch (e) { } return new (window.AudioContext || window.webkitAudioContext)() };
-  const ctx = () => { if (!ac || ac.state === 'closed') ac = fresh2(); if (ac.state !== 'running') ac.resume().catch(() => { }); return ac };
+  let nap = 0; const ctx = () => { if (!ac || ac.state === 'closed') ac = fresh2(); if (ac.state !== 'running') ac.resume().catch(() => { }); clearTimeout(nap); nap = setTimeout(() => { if (ac.state === 'running') ac.suspend().catch(() => { }) }, 9000); return ac }; // lets the audio hardware sleep after 9 quiet seconds
   // Another app, a call or the lock screen can suspend sound. Wake it on every touch and whenever the app comes back; if it stays stuck, start a new one.
-  let stuck = false; const wake = e => { if (!ac) return; if (stuck && e && e.type === 'pointerdown' && ac.state !== 'running') { const old = ac; talking = []; ac = fresh2(); ac.resume().catch(() => { }); old.close().catch(() => { }); stuck = false; return } if (ac.state !== 'running') { ac.resume().catch(() => { }); setTimeout(() => { stuck = ac.state !== 'running' }, 250) } else stuck = false };
-  document.addEventListener('pointerdown', wake, true); for (const n of ['focus', 'pageshow']) addEventListener(n, wake); document.addEventListener('visibilitychange', () => document.hidden || wake());
+  let stuck = false; const wake = e => { if (!ac) return; if (stuck && e && e.type === 'pointerdown' && ac.state !== 'running') { const old = ac; talking = []; ac = fresh2(); ac.resume().catch(() => { }); old.close().catch(() => { }); stuck = false; return } if (ac.state !== 'running') { ctx(); setTimeout(() => { stuck = ac.state !== 'running' }, 250) } else stuck = false };
+  document.addEventListener('pointerdown', wake, true); for (const n of ['focus', 'pageshow']) addEventListener(n, wake); document.addEventListener('visibilitychange', () => document.hidden ? ac && ac.suspend().catch(() => { }) : wake());
   const reel = {}; // decoded voice and win clips
   const getReel = v => reel[v] = reel[v] || fetch(v + '.mp3').then(r => { if (!r.ok) throw 0; return r.arrayBuffer() }).then(b => new Promise((y, n) => ctx().decodeAudioData(b, y, n))).catch(() => { delete reel[v]; return null });
+  const raw = {}, lines = new Map(); // voice files as downloaded, and the last 20 lines unpacked from them
+  const getVoice = v => raw[v] = raw[v] || fetch(v + '.mp3').then(r => { if (!r.ok) throw 0; return r.arrayBuffer() }).then(b => {
+    const a = new Uint8Array(b), at = []; let i = a[0] === 73 && a[1] === 68 && a[2] === 51 ? 10 + (a[6] << 21 | a[7] << 14 | a[8] << 7 | a[9]) : 0; // skip the tag, then note where every MP3 frame starts
+    while (i < a.length - 4 && a[i] === 255 && (a[i + 1] & 224) === 224) { at.push(i); i += (144000 * [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320][a[i + 2] >> 4] / [44100, 48000, 32000][a[i + 2] >> 2 & 3] | 0) + (a[i + 2] >> 1 & 1) } at.push(i); return { a, at }
+  }).catch(() => { delete raw[v]; return null });
+  async function line(v, id) {
+    const key = v + id; let c = lines.get(key); if (!c) { const f = await getVoice(v); if (!f) return null; const [s, len] = VOICE[v][id], d = 1152 / 44100, lead = 1105 / 44100, i0 = Math.max(1, Math.floor((s + lead) / d) - 3), i1 = Math.min(f.at.length - 1, Math.ceil((s + len + lead) / d) + 3); c = { buf: await new Promise((y, n) => ctx().decodeAudioData(f.a.slice(f.at[i0], f.at[i1]).buffer, y, n)), at: s + lead - (i0 - 1) * d, len } }
+    lines.delete(key); lines.set(key, c); if (lines.size > 20) lines.delete(lines.keys().next().value); return c
+  }
   const hush = () => { talking.forEach(x => { try { x.stop() } catch (e) { } }); talking = [] };
   /* ---------- stats ---------- */
   const freshStats = b => ({ eq: [b], tot: Array(13).fill(0), by: {}, theo: 0, hand: 0, hands: [], pts: 0, sev: 0, up: 0, dn: 0, sq: 0, run: 0, worst: 0, at: Date.now() });
@@ -103,8 +112,8 @@ const PLAY = (() => {
     let all = Object.keys(VOICE[v]).filter(k => k.split('~')[0] === id && (!NEED[k] || (before && NEED[k](before)))); if (all.length > 1) all = all.filter(k => k !== said[id]); return said[id] = pick(...all)
   };
   async function speak(...ids) {
-    hush(); if (voice === 'mute' || !ids.length) return; const me = ++turn, v = voice; let b; try { b = await getReel(v) } catch (e) { } if (!b || me !== turn || voice !== v) return;
-    let at = ac.currentTime + .03; for (const id of ids) { const m = VOICE[v][vary(v, id)]; if (!m) continue; const x = ac.createBufferSource(), g = ac.createGain(); x.buffer = b; g.gain.value = 1.25; x.connect(g).connect(ac.destination); x.start(at, m[0], m[1]); talking.push(x); at += m[1] + .12 }
+    hush(); if (voice === 'mute' || !ids.length) return; const me = ++turn, v = voice; let L; try { L = await Promise.all(ids.map(id => vary(v, id)).filter(k => VOICE[v][k]).map(k => line(v, k))) } catch (e) { return } if (me !== turn || voice !== v) return;
+    const c = ctx(); let at = c.currentTime + .03; for (const m of L) { if (!m) continue; const x = c.createBufferSource(), g = c.createGain(); x.buffer = m.buf; g.gain.value = 1.25; x.connect(g).connect(c.destination); x.start(at, m.at, m.len); talking.push(x); at += m.len + .12 }
   }
   const pick = (...a) => a[Math.random() * a.length | 0];
   function note(f, at, len, vol, type = 'triangle', to) { if (!sound) return; try { const c = ctx(), o = c.createOscillator(), g = c.createGain(), t = c.currentTime + at; o.type = type; o.frequency.setValueAtTime(f, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + len); g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + .012); g.gain.exponentialRampToValueAtTime(.0001, t + len); o.connect(g).connect(c.destination); o.start(t); o.stop(t + len + .02) } catch (e) { } }
@@ -146,6 +155,9 @@ const PLAY = (() => {
   // Physics reports one knock several times over; keep the hardest of each cluster.
   const knocks = L => { const out = [], last = {}; for (const [t, v, kind, who] of [...L].sort((a, b) => a[0] - b[0])) { const id = kind === 'dice' ? kind : kind + who, p = last[id]; if (p && t - p[0] < (kind === 'dice' ? .05 : .065)) { if (v > p[1]) p[1] = v; continue } out.push(last[id] = [t, v, kind]) } return out };
   const tryDice = () => { const go = () => [[0, 16, 'dice'], [.11, 24, 'dice'], [.5, 26, 'felt'], [.57, 21, 'felt'], [.7, 15, 'felt'], [.78, 20, 'wall'], [.86, 18, 'dice'], [.93, 12, 'felt'], [1.03, 8, 'felt']].forEach(a => diceHit(...a)); fx.dice ? go() : loadFx().then(go) };
+  let hiss = null; function drag(len) { // dice sliding over cloth: one soft brush of filtered noise
+    if (!sound) return; try { const c = ctx(); if (!hiss) { hiss = c.createBuffer(1, c.sampleRate * 2, c.sampleRate); const d = hiss.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1 } const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(), t = c.currentTime; s.buffer = hiss; f.type = 'bandpass'; f.frequency.value = 850; f.Q.value = .7; g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(.035, t + len * .35); g.gain.linearRampToValueAtTime(.0001, t + len); s.connect(f).connect(g).connect(c.destination); s.start(t, Math.random() * .5, len) } catch (e) { }
+  }
   const clink = () => real('chip', 0, .42); // one chip set down
 
   /* ---------- canvas art ---------- */
@@ -265,7 +277,11 @@ const PLAY = (() => {
     all.forEach(o => o.visible = solid.includes(o)); S.overrideMaterial = plate.depth; R.render(S, cam); S.overrideMaterial = null; fixed.forEach(o => o.visible = false); dyn.forEach(o => o.visible = true); R.render(S, cam); fixed.forEach(o => o.visible = true); S.background = bg; R.autoClear = true
   }
   // Moving water: about 30 frames a second, only while the table is on screen and nothing else is drawing
-  let tideAt = 0; function tide(now) { requestAnimationFrame(tide); if (!TH.flow || still || document.hidden || document.body.dataset.tab !== 'play') return; const dt = now - tideAt; if (dt < 45) return; tideAt = now; if (!ready || !SEA.rt || busy) return; seaStep(Math.min(.1, dt / 1000) * .294); if (busy || fly.children.length) return; draw() }
+  let tideAt = 0, touched = 0; document.addEventListener('pointerdown', () => touched = performance.now(), true);
+  function tide(now) {
+    const on = TH.flow && ready && SEA.rt && !still && !busy && !document.hidden && document.body.dataset.tab === 'play' && now - touched < 30000; setTimeout(() => requestAnimationFrame(tide), on ? 70 : 400);
+    const dt = now - tideAt; tideAt = now; if (!on) return; seaStep(Math.min(.12, dt / 1000) * .294); if (!fly.children.length) draw()
+  }
   function dress() { // print the cloth in the chosen colorway
     TH = THEMES[theme] || THEMES.green; SEA.uSea.value = TH.sea ? 1 : 0; if (TH.sea && R && !SEA.rt) seaInit(); if (!felt.length) return; const set = (m, t) => { if (m.map) m.map.dispose(); m.map = t; m.needsUpdate = true }, L = tex(layout());
     set(felt[0].material, L); felt[1].material.map = L; felt[1].material.needsUpdate = true; set(felt[2].material, tex(middle())); set(wall.material, tex(rubber(), 1.5, 1.5))
@@ -392,9 +408,9 @@ const PLAY = (() => {
   function size() {
     if (!ready) return; const w = $('stage').clientWidth, h = $('stage').clientHeight; if (!w || !h) return; const all = look2.cam === 'whole'; R.setPixelRatio(ratio()); R.setSize(w, h, false); cam.aspect = w / h; cam.fov = all ? 44 : 38; cam.updateProjectionMatrix();
     // 'whole' holds one steady view of both ends; 'follow' frames your half and chases the dice
-    const pts = (all ? [[8.5, 5.6, -4], [-5.4, 1.5, -14], [5.4, 1.5, -14], [-5.35, 0, 12.9], [5.35, 0, 12.9], [0, 1.7, 14.3]] : [[-5.1, 0, -2.75], [5.1, 0, -2.75], [-5.2, 0, 13], [5.2, 0, 13], [0, 1.7, 14.5]]).map(p => new THREE.Vector3(...p)), c = cam.clone(), felt4 = (all ? [[-5, -13.5], [5, -13.5], [5, 13.5], [-5, 13.5]] : [[-5, -2.7], [5, -2.7], [5, 13.5], [-5, 13.5]]).map(p => new THREE.Vector3(p[0], 0, p[1]));
+    const pts = (all ? [[8.5, 5.6, -4], [-5.4, 1.5, -14], [5.4, 1.5, -14], [-5.35, 0, 12.9], [5.35, 0, 12.9], [0, 1.7, 14.15]] : [[-5.1, 0, -2.75], [5.1, 0, -2.75], [-5.2, 0, 13], [5.2, 0, 13], [0, 1.7, 14.15]]).map(p => new THREE.Vector3(...p)), c = cam.clone(), felt4 = (all ? [[-5, -13.5], [5, -13.5], [5, 13.5], [-5, 13.5]] : [[-5, -2.7], [5, -2.7], [5, 13.5], [-5, 13.5]]).map(p => new THREE.Vector3(p[0], 0, p[1]));
     // try several camera tilts and keep the one that makes the felt largest on this screen
-    let best, top = 0; for (const tilt of all ? [.45, .55, .65, .75, .85, .95] : [.3, .4, .5]) { const dir = new THREE.Vector3(0, 1, tilt).normalize(); let hit = null; for (let d = 14; d < 120 && !hit; d += .5) for (let z = all ? -5 : 3.5; z < (all ? 9 : 8); z += .35) { const t = new THREE.Vector3(all ? .75 : 0, 0, z); c.position.copy(t).addScaledVector(dir, d); c.lookAt(t); c.updateMatrixWorld(); if (pts.every(p => { const q = p.clone().project(c); return Math.abs(q.x) < 1 && Math.abs(q.y) < .985 })) { hit = { p: c.position.clone(), t }; break } }
+    let best, top = 0; for (const tilt of all ? [.45, .55, .65, .75, .85, .95] : [.16, .22, .3, .4, .5]) { const dir = new THREE.Vector3(0, 1, tilt).normalize(); let hit = null; for (let d = 14; d < 120 && !hit; d += .5) for (let z = all ? -5 : 3.5; z < (all ? 9 : 8); z += .35) { const t = new THREE.Vector3(all ? .75 : 0, 0, z); c.position.copy(t).addScaledVector(dir, d); c.lookAt(t); c.updateMatrixWorld(); if (pts.every(p => { const q = p.clone().project(c); return Math.abs(q.x) < 1 && Math.abs(q.y) < .985 })) { hit = { p: c.position.clone(), t }; break } }
       if (hit) { const q = felt4.map(p => p.clone().project(c)), area = Math.abs(q.reduce((a, p, i) => { const n = q[(i + 1) % 4]; return a + p.x * n.y - n.x * p.y }, 0)); if (area > top) { top = area; best = hit } } }
     fit = best || fit; if (!busy) { cam.position.copy(fit.p); look.copy(fit.t); cam.lookAt(look) } draw()
   }
@@ -438,13 +454,18 @@ const PLAY = (() => {
     if (placard.material.map) placard.material.map.dispose(); placard.material.map = tex(c); placard.material.needsUpdate = true
   }
   // The dealer sweeps losing chips away, pays winners beside the bet, and the winnings come to your rail.
-  function settleChips(sp) {
-    const L = pend; pend = null; refresh(); if (!L || !L.length) return; const me = ++flying, D = [-4.3, -1], mv = [], t = hist[0], ease = (u, a, b) => { const x = Math.max(0, Math.min(1, (u - a) / (b - a))); return x * x * (3 - 2 * x) };
+  let plan = null;
+  function prepChips() {
+    const L = pend; if (!L || plan || !ready) return; const now = chips, D = [-4.3, -1], mv = [], t = hist[0]; chips = new THREE.Group(); for (const [k, amt] of piles(s)) { const [x, z, sm] = where(k); stack(amt, x, z, sm).userData.key = k } fly.visible = false;
     for (const o of L) {
       const [x, z, sm] = where(o.key); if (o.kind === 'lose') mv.push([stack(o.amt, x, z, sm, fly), 'lose', x, z]);
       else if (o.kind === 'move') { const k = (o.key === 'come' ? 'cf' : 'dcp') + t, c = chips.children.find(g => g.userData.key === k), [a, b] = where(k); if (c) { c.visible = false; mv.push([stack(o.amt, x, z, sm, fly), 'move', x, z, a, b, c]) } }
       else { if (o.kind !== 'win') mv.push([stack(o.amt, x, z, sm, fly), 'home', x, z]); if (o.pay) mv.push([stack(r2(o.amt * o.pay), D[0], D[1], sm, fly), 'pay', x + (x < -3.6 ? .8 : -.8) * (sm ? .8 : 1), z]) }
     }
+    const next = chips; chips = now; for (const g of [next, fly]) g.traverse(m => { if (m.material && m.material.map) R.initTexture(m.material.map) }); plan = { L, mv, next }
+  }
+  function settleChips(sp) {
+    if (!plan) prepChips(); pend = null; if (!plan) return refresh(); const { L, mv, next } = plan, D = [-4.3, -1]; plan = null; S.remove(chips); chips = next; S.add(chips); fly.visible = true; scene3(true); if (!L.length) return; const me = ++flying, ease = (u, a, b) => { const x = Math.max(0, Math.min(1, (u - a) / (b - a))); return x * x * (3 - 2 * x) };
     const won = L.some(o => o.pay), lost = L.some(o => o.kind === 'lose'); if (lost) real('stack', .02, .16, { rate: .94 }); if (won) { real('stack', .32 / sp, .32); real('chip', .95 / sp, .3) }
     $('pbank').className = ''; void $('pbank').offsetWidth; $('pbank').className = won ? 'up' : lost ? 'down' : ''; const t0 = performance.now();
     const go = now => {
@@ -459,30 +480,31 @@ const PLAY = (() => {
   }
   function land() { flying++; while (fly.children.length) fly.remove(fly.children[0]); for (const c of chips.children) c.visible = true; draw(); if (!busy) motion(false) }
   function refresh() { hud(); scene3() }
+  // messages float over the top of the felt, then fade so the layout is clear again
+  let told = '', toastT; function toast(t, hold) { hold = hold || t.startsWith('You’re out of chips'); if (t === told && !hold) return; told = t; const c = $('call'); c.textContent = t; c.classList.add('on'); clearTimeout(toastT); if (!hold) toastT = setTimeout(() => c.classList.remove('on'), Math.max(2000, 900 + t.length * 45)) }
   function hud() {
     const t = r2(onPlay(s)), eq = r2(s.bank + t - s.start);
-    $('pbank').textContent = fmt(s.bank); $('ptable').textContent = fmt(t); $('pnet').textContent = Math.abs(eq) < .005 ? 'Even' : (eq > 0 ? '+' : '−') + fmt(eq); $('call').textContent = call;
-    $('ph').innerHTML = hist.slice(0, 9).map(n => `<i class="${n === 7 ? 'x' : ''}">${n}</i>`).join('');
+    $('pbank').textContent = fmt(s.bank); $('ptable').textContent = fmt(t); $('hud').classList.toggle('long', Math.max(s.bank, t, Math.abs(eq)) >= 1e5); $('pnet').textContent = Math.abs(eq) < .005 ? 'Even' : (eq > 0 ? '+' : '−') + fmt(eq); toast(call);
+    $('ph').innerHTML = hist.slice(0, 8).map(n => `<i class="${n === 7 ? 'x' : ''}">${n}</i>`).join('');
     for (const b of $('pchips').children) b.setAttribute('aria-pressed', +b.dataset.v === chip);
     $('pundo').disabled = busy || !undo.length; $('pclear').disabled = busy || !t; $('podds').disabled = busy || !openBets().length; $('prebet').disabled = busy || !mem; $('pthrow').disabled = busy; $('pspd').textContent = speed + 'x'; $('pcam').setAttribute('aria-pressed', look2.cam === 'whole'); $('pcam').disabled = busy;
     if (!openBets().length) $('oddsbox').hidden = true; if (!$('oddsbox').hidden) oddsUI(); save()
   }
-  function scene3() {
-    const lim = s.lim === '345' ? '3x 4x 5x odds' : '5x odds'; $('placard').innerHTML = `<b>${fmt(s.min)}</b><span>min, ${fmt(maxBet(s))} max<br>${lim}</span>`; $('placard').style.setProperty('--p', s.min < 10 ? '#b3202b' : s.min < 25 ? '#1f5fae' : s.min < 100 ? '#14743a' : '#1a1a20');
-    if (!ready) return; sign(lim); if (pend) return draw(); // the dealer hasn't settled this roll yet
-    while (chips.children.length) chips.remove(chips.children[0]); for (const [k, amt] of piles(s)) { const [x, z, sm] = where(k); stack(amt, x, z, sm).userData.key = k }
+  function scene3(keep) {
+    const lim = s.lim === '345' ? '3x 4x 5x odds' : '5x odds'; if (!ready) return; sign(lim); if (pend) return draw(); // the dealer hasn't settled this roll yet
+    if (!keep) while (chips.children.length) chips.remove(chips.children[0]); if (!keep) for (const [k, amt] of piles(s)) { const [x, z, sm] = where(k); stack(amt, x, z, sm).userData.key = k }
     while (marks.children.length) marks.remove(marks.children[0]); for (const n of s.hit) { const i = ATS.small[0].indexOf(n), j = ATS.tall[0].indexOf(n); lamp[n] = lamp[n] || (() => { const [c, g] = cv(96, 96); g.fillStyle = '#ffd84f'; g.beginPath(); g.arc(48, 48, 47, 0, 7); g.fill(); txt(g, n, 48, 52, n > 9 ? 62 : 74, '#5d0e17', { num: 1 }); return new THREE.Mesh(new THREE.CircleGeometry(.25, 28), new THREE.MeshBasicMaterial({ map: tex(c), transparent: true })) })(); lamp[n].rotation.x = -Math.PI / 2; lamp[n].position.set(((i < 0 ? 676 + j * 62 : 76 + i * 62) - 500) / 100, .015, -Z0 + 4.4); marks.add(lamp[n]) }
     const i = N.indexOf(s.point), p = i < 0 ? at(154, 234) : at(MID(i) + 36, 50); puck.material = i < 0 ? puck.userData.off : puck.userData.on; puck.position.set(p[0], .08, p[1]); puck.rotation.y = Math.PI / 2;
     // your chips, standing on edge in the rail
     while (rack.children.length) { const m = rack.children[0]; m.geometry.dispose(); rack.remove(m) }
-    let left = s.bank, x = -4.3; for (const [d, c] of [...DEN].reverse()) { if (d === 500 && s.bank < 6000) continue; let q = Math.min(26, d === 1 ? left : Math.floor(left * (d > 25 ? .8 : 1) / d) | 0); left -= q * d; if (q < 1) continue; const w = Math.min(q * .11, 4.2 - x); if (w < .1) break; const m = new THREE.Mesh(new THREE.CylinderGeometry(.36, .36, w, 24), [edge(d, w), new THREE.MeshStandardMaterial({ color: c }), new THREE.MeshStandardMaterial({ color: c })]); m.rotation.z = Math.PI / 2; m.position.set(x + w / 2, 1.78, H + .78); m.castShadow = true; rack.add(m); x += w + .12 }
+    let left = s.bank, x = -4.3; for (const [d, c] of [...DEN].reverse()) { if (d === 500 && s.bank < 6000) continue; let q = Math.min(26, d === 1 ? left : Math.floor(left * (d > 25 ? .8 : 1) / d) | 0); left -= q * d; if (q < 1) continue; const w = Math.min(q * .11, 4.2 - x); if (w < .1) break; const m = new THREE.Mesh(new THREE.CylinderGeometry(.21, .21, w, 24), [edge(d, w), new THREE.MeshStandardMaterial({ color: c }), new THREE.MeshStandardMaterial({ color: c })]); m.rotation.z = Math.PI / 2; m.position.set(x + w / 2, 1.7, H + .42); m.castShadow = true; rack.add(m); x += w + .12 }
     draw()
   }
   const edges = {}; function edge(d, w) { const n = Math.max(1, Math.round(w / .11)), k = d + '|' + n; return edges[k] = edges[k] || (() => { const [c, g] = cv(128, 32), [, col, , alt] = DEN.find(e => e[0] === d); g.fillStyle = col; g.fillRect(0, 0, 128, 32); g.fillStyle = alt; for (let i = 0; i < 4; i++)g.fillRect(i * 32, 0, 11, 32); g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(0, 28, 128, 4); return new THREE.MeshStandardMaterial({ map: tex(c, 2, n), roughness: .5 }) })() }
 
   /* ---------- betting ---------- */
   const NAME = { pass: 'the pass line', dp: 'don’t pass', come: 'come', dc: 'don’t come', field: 'the field', h4: 'hard four', h6: 'hard six', h8: 'hard eight', h10: 'hard ten', p2: 'two', p3: 'three', p11: 'yo-leven', p12: 'twelve', any7: 'any seven', anyc: 'any craps', small: 'the small', tall: 'the tall', all: 'the all' };
-  const snap = () => { undo.push(JSON.stringify(s)); if (undo.length > 60) undo.shift() }, say = t => { call = t; refresh() };
+  const snap = () => { undo.push(JSON.stringify(s)); if (undo.length > 60) undo.shift() }, say = t => { call = t; told = ''; refresh() };
   // every bet that can take odds: [kind, number, flat bet, odds now]. 'dp' and 'dcp' lay odds instead of taking them.
   const openBets = () => { const a = []; if (s.point && s.pass) a.push(['pass', s.point, s.pass, s.po]); if (s.point && s.dp) a.push(['dp', s.point, s.dp, s.dpo]); for (const n in s.cp) a.push(['cp', +n, s.cp[n].f, s.cp[n].o]); for (const n in s.dcp) a.push(['dcp', +n, s.dcp[n], s.dlo[n] || 0]); return a };
   const isLay = k => k[0] === 'd', oddsFor = (k, n, f, x) => isLay(k) ? Math.ceil(f * x * OP[n] - 1e-9) : f * x; // x is what it wins, in multiples of the flat bet
@@ -567,7 +589,7 @@ const PLAY = (() => {
       const gap = dice[0].position.distanceTo(dice[1].position), near = i > end * .45, k = 1 - Math.exp(-dt * (near ? 4.2 : 3)), far = Math.max(6.4, gap * 1.7 / Math.min(1, cam.aspect));
       if (near) { want.set(mid.x * .8, far, mid.z + far * .62); wl.copy(mid) } else { want.set(mid.x * .25, 7.2, Math.max(mid.z + 12, 6)); wl.set(mid.x * .5, 0, mid.z - 4) } if (look2.cam !== 'whole') { cam.position.lerp(want, k); look.lerp(wl, k); cam.lookAt(look) } draw();
       if (i === end && !done) { done = now; finish(a, b); refresh(); $('pthrow').disabled = true }
-      if (!done || now - done < 1250 / sp) return requestAnimationFrame(go); back(now, sp, late)
+      if (done && now > done) prepChips(); if (!done || now - done < 1250 / sp) return requestAnimationFrame(go); back(now, sp, late)
     }; requestAnimationFrame(go)
   }
   // The stickman hooks the far die, draws it to the near one, then brings both back to you, lifting over chips.
@@ -576,13 +598,19 @@ const PLAY = (() => {
     const far = d0[0][0].z < d0[1][0].z ? 0 : 1, nr = 1 - far, side = d0[far][0].x < d0[nr][0].x ? -1 : 1, X = (v, a, b) => Math.max(a, Math.min(b, v)), slot = i => (i === far ? side : -side) * .46;
     homeDice(); if ((side < 0) !== (far === 0)) { const a = dice[0].position.clone(); dice[0].position.copy(dice[1].position); dice[1].position.copy(a) } const d1 = dice.map(d => [d.position.clone(), d.quaternion.clone()]);
     const A = new V(X(d0[far][0].x, -1.6, 3.6), 0, X(d0[far][0].z, -H + .72, H)), B = new V(X(d0[nr][0].x + side * .46, -1.2, 3.5), 0, X(d0[nr][0].z, -H + .72, 12.4)), E = new V((HOME[0][0] + HOME[1][0]) / 2, 0, HOME[0][1]), C = new V(), T = new V();
-    const heaps = chips.children.map(g => [g.position.x, g.position.z, g.userData.h + .1]), sm = (u, a, b) => { const x = X((u - a) / (b - a), 0, 1); return x * x * (3 - 2 * x) }; let scraped = 0, paid = 0; const D = 1850 / sp;
+    const sm = (u, a, b) => { const x = X((u - a) / (b - a), 0, 1); return x * x * (3 - 2 * x) }; let scraped = 0, paid = 0; const D = 1850 / sp;
+    // the path runs through the near die without stopping; share is how far along it that die sits
+    const joined = A.distanceTo(B) > .1, path = new THREE.CatmullRomCurve3(joined ? [A, B, E] : [B, E], false, 'centripetal'), runs = path.getLengths(200), total = runs[200], share = joined ? runs[100] / total : 0, M = 60;
+    // the farther a die sits from where the hook can get to, the longer it takes to gather it in
+    const reach = (i, P) => Math.min(.42, .16 + .075 * Math.hypot(d0[i][0].x - P.x - slot(i), d0[i][0].z - P.z)); let tB = .14; while (tB < .88 && sm(tB, .14, .88) < share) tB += .005; tB = Math.max(tB, reach(nr, B) + .02);
+    // clearance over chips, worked out ahead and smoothed so the dice ride over them in one easy arc
+    let rise = Array.from({ length: M + 1 }, (_, i) => { path.getPointAt(i / M, C); let m = 0; for (const g of chips.children) if (Math.hypot((C.x - g.position.x) / 1.5, (C.z - g.position.z) / 1.3) < 1) m = Math.max(m, g.userData.h + .1); return m }); rise = rise.map((_, i) => Math.max(...rise.slice(Math.max(0, i - 4), i + 5))); for (let k = 0; k < 2; k++) rise = rise.map((_, i) => { const w = rise.slice(Math.max(0, i - 3), i + 4); return w.reduce((a, b) => a + b) / w.length });
     const go = now => {
-      const u = X((now - t0) / D, 0, 1), inn = sm(u, 0, .17), j = sm(u, .17, .38), e = sm(u, .37, .87), out = sm(u, .87, 1), cm = sm(u, .26, .8);
-      if (e > 0) C.lerpVectors(B, E, e); else C.lerpVectors(A, B, j); C.x += Math.sin(e * Math.PI) * .35; let lift = 0; for (const [x, z, h] of heaps) { const d = Math.hypot((C.x - x) / 1.4, (C.z - z) / 1.15), f = X((1.75 - d) * 1.4, 0, 1); lift = Math.max(lift, h * f * f * (3 - 2 * f)) } lift *= Math.min(1, e * 9, (1 - e) * 9);
-      dice.forEach((d, i) => { T.set(C.x + slot(i), DS / 2 + lift, C.z); const g = i === far ? sm(u, .12, .24) : sm(u, .31, .39); d.position.lerpVectors(d0[i][0], T, g); if (out > 0) d.position.copy(d1[i][0]); d.quaternion.slerpQuaternions(d0[i][1], d1[i][1], sm(u, .18, .6)); if (e > 0 && e < 1) d.rotateOnWorldAxis(new V(0, 1, 0), Math.sin(u * 60 + i * 2) * .035) });
+      const u = X((now - t0) / D, 0, 1), inn = sm(u, 0, .17), e = sm(u, .14, .88), out = sm(u, .88, 1), cm = sm(u, .2, .86); path.getPointAt(e, C);
+      const q = e * M, a = Math.min(M - 1, q | 0), lift = (rise[a] + (rise[a + 1] - rise[a]) * (q - a)) * Math.min(1, (1 - e) * 8);
+      for (let i = 0; i < 2; i++) { const d = dice[i]; T.set(C.x + slot(i), DS / 2 + lift, C.z); d.position.lerpVectors(d0[i][0], T, i === far ? sm(u, .02, .02 + reach(far, A)) : joined ? sm(u, tB - reach(nr, B), tB + .03) : sm(u, .02, .02 + reach(nr, B))); if (out > 0) d.position.copy(d1[i][0]); d.quaternion.slerpQuaternions(d0[i][1], d1[i][1], sm(u, .2, .75)) }
       const away = 1 - inn + out; cane.visible = true; cane.position.set(C.x - away * 9, lift + away * 4.2, C.z - away * .5); cane.rotation.y = X((C.z - 1) * -.008, -.09, .09);
-      if (u > .17 && !scraped) { scraped = 1; for (let k = 0; k < 13; k++) tick(k * .1 / sp, .06, 700 + Math.random() * 500) } if (u > .66 && !paid) { paid = 1; settleChips(sp) }
+      if (u > .17 && !scraped) { scraped = 1; drag(1.25 / sp) } if (u > .62 && !paid) { paid = 1; settleChips(sp) }
       cam.position.lerpVectors(p0, fit.p, cm); look.lerpVectors(l0, fit.t, cm); cam.lookAt(look); draw();
       if (u < 1) return requestAnimationFrame(go);
       cane.visible = false; busy = false; homeDice(); pace(late0); if (!fly.children.length) motion(false); if (!onPlay(s) && s.bank < s.min) { call = 'You’re out of chips. Open Settings to buy in again' } else if (!s.point && !onPlay(s) && sp === 1) speak(hist[0] === 7 ? 'out' : 'bets'); hud()
@@ -599,7 +627,7 @@ const PLAY = (() => {
     el.addEventListener('pointermove', e => {
       if (!g || e.pointerId !== g.id) return; g.tr.push([e.clientX, e.clientY, e.timeStamp]); const d = Math.hypot(e.clientX - g.x, e.clientY - g.y); if (d > 12) clearTimeout(g.hold);
       if (g.key && !g.held && d > 10 && !locked(g.key)) { // carry the chips with your finger
-        if (!g.drag) { g.drag = chips.children.find(c => c.userData.key === g.key); $('call').textContent = 'Let go off the felt to take it back, or drop it on another bet'; clink() } const r = el.getBoundingClientRect(), y = Math.min(e.clientY, r.bottom - 4), p = pt({ clientX: e.clientX, clientY: y }, .7); if (p && g.drag) { g.drag.position.set(p.x, .7, p.z); if (!g.raf) g.raf = requestAnimationFrame(() => { if (g) g.raf = 0; draw() }) } return
+        if (!g.drag) { g.drag = chips.children.find(c => c.userData.key === g.key); toast('Let go off the felt to take it back, or drop it on another bet', true); clink() } const r = el.getBoundingClientRect(), y = Math.min(e.clientY, r.bottom - 4), p = pt({ clientX: e.clientX, clientY: y }, .7); if (p && g.drag) { g.drag.position.set(p.x, .7, p.z); if (!g.raf) g.raf = requestAnimationFrame(() => { if (g) g.raf = 0; draw() }) } return
       }
       if (g.grab && d > 5) { const p = pt(e, 1.6); if (p) { const n = g.tr.length; dice.forEach((m, i) => { m.position.set(Math.max(-4, Math.min(4, p.x)) + (i ? .5 : -.5), 1.6 + Math.sin(n * .9 + i) * .08, Math.max(-1, Math.min(12.8, p.z)) + Math.cos(n + i * 2) * .07); m.rotateX(.16 + i * .05); m.rotateZ(.1) }); if (n % 9 === 0) look2.sfx === 'old' ? tick(0, .12, 2300) : real('shake', 0, .1 + Math.random() * .08); if (!g.raf) g.raf = requestAnimationFrame(() => { if (g) { g.raf = 0; draw() } }) } }
     });
@@ -636,7 +664,7 @@ const PLAY = (() => {
     for (const k in look2) $('l' + k).onchange = e => { look2[k] = e.target.value; if (k === 'chips') restyle(); if (ready && k === 'dice') paintDice(); if (ready && k === 'floor') carpet(); if (k === 'sfx') tryDice(); if (k === 'cam' || k === 'gfx') size(); refresh() };
     $('plim').onchange = e => { s.lim = e.target.value; undo = []; say('Odds limit is now ' + (s.lim === '345' ? '3x, 4x or 5x by point' : '5x on every point')) };
     $('pm').onchange = e => { s.min = +e.target.value; undo = []; say('Table limits are now ' + fmt(s.min) + ' to ' + fmt(maxBet(s))) };
-    document.addEventListener('pointerdown', () => { try { ctx() } catch (e) { } if (voice !== 'mute') getReel(voice); getReel('win'); getReel('bigwin'); loadFx(); if (!s.rolls && !onPlay(s) && document.body.classList.contains('playing')) speak('hi') }, { once: true, capture: true });
+    document.addEventListener('pointerdown', () => { try { ctx() } catch (e) { } if (voice !== 'mute') getVoice(voice); getReel('win'); getReel('bigwin'); loadFx(); if (!s.rolls && !onPlay(s) && document.body.classList.contains('playing')) speak('hi') }, { once: true, capture: true });
     $('pnew').onclick = () => { if (busy) return; const b = Math.round(+$('pb').value), m = +$('pm').value; if (!(b >= m)) return say('Buy in for at least one minimum bet'); const { cow, lim } = s; s = freshPlay(b, m); Object.assign(s, { cow, lim }); if (st.eq.length > 1) { const E = st.eq; past.unshift({ d: st.at, n: E.length - 1, b: E[0], net: r2(E[E.length - 1] - E[0]), hi: Math.max(...E), lo: Math.min(...E) }); past.length = Math.min(past.length, 30) } st = freshStats(b); speak('hi'); undo = []; hist = []; mem = null; $('menu').hidden = true; say('Welcome to the table. ' + fmt(m) + ' minimum, 5x odds') };
   }
   function load(d) {
@@ -650,5 +678,5 @@ const PLAY = (() => {
     try { look = new THREE.Vector3(); TH = THEMES[theme]; build(); restyle(); refresh(); hands(); $('wait').hidden = true } catch (e) { ready = false; console.error(e); $('wait').textContent = 'This device can’t draw the 3D table. The Simulation tab still works.' }
   };
   const ro3 = new ResizeObserver(size); ro3.observe($('stage'));
-  return { dump, load, boot, refresh, stats, _: { physics, knocks, get s() { return s }, get busy() { return busy }, fit: () => [fit.p, fit.t], getReel, get R() { return R }, motion, pay: (a, b, sp) => { vals = [a, b]; finish(a, b); hud(); settleChips(sp) }, scr: (x, z) => { const v = new THREE.Vector3(x, 0, z).project(cam), r = $('cv').getBoundingClientRect(); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height] } } };
+  return { dump, load, boot, refresh, stats, _: { physics, knocks, line, getVoice, get ac() { return ac }, get s() { return s }, get busy() { return busy }, fit: () => [fit.p, fit.t], getReel, get R() { return R }, motion, pay: (a, b, sp) => { vals = [a, b]; finish(a, b); hud(); settleChips(sp) }, scr: (x, z) => { const v = new THREE.Vector3(x, 0, z).project(cam), r = $('cv').getBoundingClientRect(); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height] } } };
 })();
