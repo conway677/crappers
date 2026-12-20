@@ -7,7 +7,7 @@ const BJ = (() => {
   const val = c => { const r = c % 13; return r > 8 ? 10 : r + 1 };
   const total = cs => { let t = 0, a = false; for (let i = 0; i < cs.length; i++) { const v = val(cs[i]); t += v; if (v === 1) a = true } return a && t < 12 ? { t: t + 10, soft: true } : { t, soft: false } };
   const T = cs => total(cs).t, natural = h => h.cards.length === 2 && !h.split && T(h.cards) === 21;
-  const RULES = { decks: 6, h17: true, das: true, ls: true, pen: 4.5 }, MAX = 4;
+  const RULES = { decks: 6, h17: true, das: true, ls: true, rsa: false, pen: 4.5 }, MAX = 4; // MAX: hands per spot after splits
   const maxPen = d => d - .25;
   const ev = (g, o) => { if (g.ev) g.ev.push(o) };
   function mix(a, rnd) { for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1), x = a[i]; a[i] = a[j]; a[j] = x } return a }
@@ -36,8 +36,9 @@ const BJ = (() => {
   function peek(g) { const bj = T(g.dealer) === 21; ev(g, { t: 'peek', bj }); if (bj) { flip(g); settle(g) } else next(g) }
   const flip = g => { if (!g.up) { g.up = true; ev(g, { t: 'hole', c: g.dealer[1] }) } };
   function can(g) {
-    const n = {}; if (g.phase !== 'play') return n; const h = g.hands[g.cur], two = h.cards.length === 2, money = g.bank >= h.bet; n.hit = n.stand = true;
-    n.double = two && money && (!h.split || g.rules.das); n.surrender = two && !h.split && g.rules.ls; let k = 0; for (const x of g.hands) if (x.spot === h.spot) k++;
+    const n = {}; if (g.phase !== 'play') return n; const h = g.hands[g.cur], two = h.cards.length === 2, money = g.bank >= h.bet; let k = 0; for (const x of g.hands) if (x.spot === h.spot) k++;
+    if (h.aces) { n.stand = true; n.split = two && money && k < MAX && g.rules.rsa && val(h.cards[1]) === 1; return n } // a split ace that drew another ace: resplit (RSA) or stand, nothing else
+    n.hit = n.stand = true; n.double = two && money && (!h.split || g.rules.das); n.surrender = two && !h.split && g.rules.ls;
     n.split = two && money && k < MAX && !h.aces && val(h.cards[0]) === val(h.cards[1]); return n
   }
   function act(g, a) {
@@ -51,7 +52,7 @@ const BJ = (() => {
   }
   function next(g) { // move on to the next hand that needs a decision, or to the dealer
     for (; g.cur < g.hands.length; g.cur++) {
-      const h = g.hands[g.cur]; if (h.cards.length === 1) { ev(g, { t: 'turn', i: g.cur }); give(g, g.cur); if (h.aces) h.done = true }
+      const h = g.hands[g.cur]; if (h.cards.length === 1) { ev(g, { t: 'turn', i: g.cur }); const c = give(g, g.cur); if (h.aces) { let k = 0; for (const x of g.hands) if (x.spot === h.spot) k++; h.done = !(g.rules.rsa && val(c) === 1 && k < MAX) } }
       if (!h.done && T(h.cards) < 21) { g.phase = 'play'; ev(g, { t: 'turn', i: g.cur }); return } if (T(h.cards) > 21) ev(g, { t: 'bust', i: g.cur }); h.done = true
     }
     ev(g, { t: 'turn', i: -1 }); flip(g); if (g.hands.some(h => !h.sur && T(h.cards) < 22 && !natural(h))) for (; ;) { const d = total(g.dealer); if (d.t > 17 || d.t === 17 && !(d.soft && g.rules.h17)) break; const c = draw(g); g.dealer.push(c); ev(g, { t: 'dealer', c }) }
@@ -71,6 +72,7 @@ const BJ = (() => {
   // Basic strategy for 2 or more decks (total-dependent). Used by the checks now and for grading plays later.
   const inn = (x, a, b) => x >= a && x <= b;
   function basic(cards, up, n, R) {
+    if (!n.hit) return n.split ? 'split' : 'stand'; // split ace waiting on a resplit
     const u = val(up) === 1 ? 11 : val(up), { t, soft } = total(cards), v = val(cards[0]), pair = cards.length === 2 && val(cards[1]) === v, H = R.h17;
     if (n.surrender && !soft) { if (t === 17 && u === 11 && H) return 'surrender'; if (t === 16 && (pair ? H && u === 11 : u > 8)) return 'surrender'; if (t === 15 && (u === 10 || H && u === 11)) return 'surrender' }
     if (n.split && pair) { const D = R.das; if (v === 1 || v === 8 || v === 9 && u !== 7 && u < 10 || v === 7 && u < 8 || v === 6 && inn(u, D ? 2 : 3, 6) || v === 4 && D && inn(u, 5, 6) || (v === 2 || v === 3) && inn(u, D ? 2 : 4, 7)) return 'split' }

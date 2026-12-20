@@ -688,6 +688,7 @@ const PLAY = (() => {
   };
   const ro3 = new ResizeObserver(size); ro3.observe($('stage'));
   // What the blackjack table borrows: chips, sounds and the one sound switch
-  const bj = { chipTop: v => chipTop(v, v), clink, stack: () => { real('stack', .25, .3); real('chip', .7, .28) }, rake: () => real('stack', .02, .15, { rate: .94 }), slide: (k = 1) => drag(.11 * k), get sound() { return sound }, set sound(v) { sound = v; save() } };
+  const bj = { chipTop: (v, felt) => { // felt given: the chip colours matched to that felt, as craps does with matching chips
+    if (!felt) return chipTop(v, v); const was = [DEN, CUT]; DEN = [1, 5, 10, 25, 100, 500].map(d => { const [c, sp] = { ...BASE, ...(ONFELT[felt === 'tide' ? 'ocean' : felt] || {}) }[d]; return [d, c, '#fff', sp || '#f4ecdb'] }); CUT = 'classic'; try { return chipTop(v, v) } finally { [DEN, CUT] = was } }, GLSL, clink, stack: () => { real('stack', .25, .3); real('chip', .7, .28) }, rake: () => real('stack', .02, .15, { rate: .94 }), slide: (k = 1) => drag(.11 * k), get sound() { return sound }, set sound(v) { sound = v; save() } };
   return { bj, dump, load, boot, refresh, stats, _: { physics, knocks, line, getVoice, get ac() { return ac }, get s() { return s }, get busy() { return busy }, fit: () => [fit.p, fit.t], getReel, get R() { return R }, motion, pay: (a, b, sp) => { vals = [a, b]; finish(a, b); hud(); settleChips(sp) }, scr: (x, z) => { const v = new THREE.Vector3(x, 0, z).project(cam), r = $('cv').getBoundingClientRect(); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height] } } };
 })();
