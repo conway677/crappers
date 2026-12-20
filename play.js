@@ -365,10 +365,10 @@ const PLAY = (() => {
     ring(6.5, H + 1.5, 2.5, .62, 1.15, .4, new THREE.MeshPhongMaterial({ color: '#2f130d', specular: '#1c1512', shininess: 14, bumpMap: ht, bumpScale: .03 }), .2); ring(6.1, H + 1.1, 2, .7, -4.6, 5.6, new THREE.MeshPhongMaterial({ map: tex(wc, .09, .09), specular: '#1a100a', shininess: 20 })); S.children.forEach(o => { if (o.geometry && o.geometry.type === 'ExtrudeGeometry') solid.push(o) });
     // casino carpet: a dark damask, woven and softly lit
     floorM = baked(new THREE.MeshBasicMaterial(), LITE.floor, [90, 90]); const fl = floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), floorM); fl.rotation.x = -Math.PI / 2; fl.position.y = -4.6; fl.receiveShadow = true; S.add(fl); carpet();
-    const SC = [['#ffb02e', '#b3122a'], ['#37c6e8', '#1b2f86'], ['#ff5d8f', '#5a1280'], ['#8be05a', '#0d5a4b']];
+    slots.length = 0; const SC = [['#ffb02e', '#b3122a'], ['#37c6e8', '#1b2f86'], ['#ff5d8f', '#5a1280'], ['#8be05a', '#0d5a4b']];
     for (let i = 0; i < 12; i++) {
       const [a, b] = SC[i % 4], [c, g] = cv(128, 200), gr = g.createLinearGradient(0, 0, 0, 200); gr.addColorStop(0, a); gr.addColorStop(1, b); g.fillStyle = gr; g.fillRect(0, 0, 128, 200); g.fillStyle = '#fff8e0'; for (let r = 0; r < 3; r++)g.fillRect(10 + r * 38, 78, 32, 64); g.fillStyle = b; for (let r = 0; r < 3; r++) { g.beginPath(); g.arc(26 + r * 38, 110, 11, 0, 7); g.fill() } g.fillStyle = '#fff3c4'; g.fillRect(14, 16, 100, 34);
-      const m = new THREE.Mesh(new THREE.BoxGeometry(3.2, 8, 2.4), new THREE.MeshStandardMaterial({ color: '#1b1114', roughness: .4 })); const f = new THREE.Mesh(new THREE.PlaneGeometry(2.7, 4.6), new THREE.MeshBasicMaterial({ map: tex(c), fog: false })); m.position.set((i - 5.5) * 4, -.6, -32); f.position.set((i - 5.5) * 4, 1, -30.75); S.add(m, f)
+      const m = new THREE.Mesh(new THREE.BoxGeometry(3.2, 8, 2.4), new THREE.MeshStandardMaterial({ color: '#1b1114', roughness: .4 })); const f = new THREE.Mesh(new THREE.PlaneGeometry(2.7, 4.6), new THREE.MeshBasicMaterial({ map: tex(c), fog: false })); m.position.set((i - 5.5) * 4, -.6, -32); f.position.set((i - 5.5) * 4, 1, -30.75); S.add(m, f); slots.push(m, f)
     }
     const [bc, bg] = cv(64, 64), rg = bg.createRadialGradient(32, 32, 2, 32, 32, 32); rg.addColorStop(0, 'rgba(255,226,160,1)'); rg.addColorStop(.6, 'rgba(255,190,90,.5)'); rg.addColorStop(1, 'rgba(255,170,60,0)'); bg.fillStyle = rg; bg.fillRect(0, 0, 64, 64); const bm = new THREE.SpriteMaterial({ map: tex(bc), transparent: true, depthWrite: false, fog: false, opacity: .85 });
     { const v = []; for (let i = 0; i < 46; i++) v.push((i - 23) * 2.3, 6 + (i % 3) * 3.4 + Math.random(), -42); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); S.add(new THREE.Points(g, new THREE.PointsMaterial({ map: bm.map, size: 1.4, transparent: true, depthWrite: false, fog: false, opacity: .85 }))) }
@@ -399,20 +399,28 @@ const PLAY = (() => {
     dice.forEach(d => caster(d.children[1].geometry, d)); caster(cane.geometry, cane); bake(sp);
     ready = true; requestAnimationFrame(tide); homeDice(); size(); refresh(); cane.visible = true; R.compile(S, cam); cane.visible = false;
   }
-  function homeDice() { dice.forEach((d, i) => { d.position.set(HOME[i][0], DS / 2, HOME[i][1]); d.quaternion.copy(UP(vals[i])); d.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), i ? -.2 : .25)) }) }
+  // How you set the dice before a throw. Only for show: throwDice draws the roll without looking at it
+  let posed = null;  const faceUp = q => { let b = 0, m = -2; DIR().forEach((d, i) => { const y = d.applyQuaternion(q).y; if (y > m) { m = y; b = i } }); return FV[b] };
+  function setDice(faces, quick) { // ease from wherever the dice are to their spots, showing these numbers
+    posed = faces; const from = dice.map(d => [d.position.clone(), d.quaternion.clone()]); homeDice(); if (still) return draw(); const to = dice.map(d => [d.position.clone(), d.quaternion.clone()]), t0 = performance.now(), T = quick ? 170 : 240, me = setDice.n = (setDice.n || 0) + 1;
+    const put = k => dice.forEach((d, i) => { d.position.lerpVectors(from[i][0], to[i][0], k); d.position.y += Math.sin(k * Math.PI) * (from[i][1].angleTo(to[i][1]) > .3 ? .45 : 0); d.quaternion.copy(from[i][1]).slerp(to[i][1], k) }); put(0);
+    const step = now => { if (busy || me !== setDice.n) return; const u = Math.min(1, Math.max(0, (now - t0) / T)); put(1 - (1 - u) ** 3); draw(); if (u < 1) requestAnimationFrame(step); else if (look2.sfx === 'old') tick(0, .1, 2300); else real('shake', 0, .12) }; requestAnimationFrame(step)
+  }
+  function homeDice() { dice.forEach((d, i) => { d.position.set(HOME[i][0], DS / 2, HOME[i][1]); d.quaternion.copy(UP((posed || vals)[i])); d.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), i ? -.2 : .25)) }) }
   // Full screen sharpness while the table is still; fewer pixels while things move, fewer again if the phone can't keep up
   let quick = 3, moving = false; try { quick = +localStorage.getItem('craps-q2') || 3 } catch (e) { }
   const ratio = () => { const top = devicePixelRatio || 1; return look2.gfx === 'sharp' ? Math.min(top, 3) : look2.gfx === 'smooth' ? Math.min(top, moving ? 1.25 : 2) : Math.min(top, moving ? quick : 3) };
   function motion(on) { if (moving === on || !ready) return; moving = on; const k = ratio(); if (Math.abs(R.getPixelRatio() - k) > .01) { R.setPixelRatio(k); draw() } }
   function pace(L) { if (look2.gfx !== 'auto' || L.length < 30 || quick <= 1.5) return; const late = L.slice(4).filter(d => d > 21).length / (L.length - 4); if (late > .3) { quick -= late > .6 ? .5 : .25; try { localStorage.setItem('craps-q2', quick) } catch (e) { } } }
+  const slots = []; // the machines across the room: from straight above you'd only see their lids
   function size() {
-    if (!ready) return; const w = $('stage').clientWidth, h = $('stage').clientHeight; if (!w || !h) return; const all = look2.cam === 'whole'; R.setPixelRatio(ratio()); R.setSize(w, h, false); cam.aspect = w / h; cam.fov = all ? 44 : 38; cam.updateProjectionMatrix();
+    if (!ready) return; const w = $('stage').clientWidth, h = $('stage').clientHeight; if (!w || !h) return; const all = look2.cam === 'whole'; R.setPixelRatio(ratio()); const up = all ? $('stage').offsetTop : 0, H2 = h + up; $('play').classList.toggle('whole', all); slots.forEach(o => o.visible = !all); $('cv').style.cssText = all ? `top:${-up}px;height:${H2}px` : ''; R.setSize(w, H2, false); cam.clearViewOffset(); cam.aspect = w / h; cam.fov = all ? 44 : 38; cam.updateProjectionMatrix();
     // 'whole' holds one steady view of both ends; 'follow' frames your half and chases the dice
     const pts = (all ? [[8.5, 5.6, -4], [-5.4, 1.5, -14], [5.4, 1.5, -14], [-5.35, 0, 12.9], [5.35, 0, 12.9], [0, 1.7, 14.15]] : [[-5.1, 0, -2.75], [5.1, 0, -2.75], [-5.2, 0, 13], [5.2, 0, 13], [0, 1.7, 14.15]]).map(p => new THREE.Vector3(...p)), c = cam.clone(), felt4 = (all ? [[-5, -13.5], [5, -13.5], [5, 13.5], [-5, 13.5]] : [[-5, -2.7], [5, -2.7], [5, 13.5], [-5, 13.5]]).map(p => new THREE.Vector3(p[0], 0, p[1]));
     // try several camera tilts and keep the one that makes the felt largest on this screen
     let best, top = 0; for (const tilt of all ? [.45, .55, .65, .75, .85, .95] : [.16, .22, .3, .4, .5]) { const dir = new THREE.Vector3(0, 1, tilt).normalize(); let hit = null; for (let d = 14; d < 120 && !hit; d += .5) for (let z = all ? -5 : 3.5; z < (all ? 9 : 8); z += .35) { const t = new THREE.Vector3(all ? .75 : 0, 0, z); c.position.copy(t).addScaledVector(dir, d); c.lookAt(t); c.updateMatrixWorld(); if (pts.every(p => { const q = p.clone().project(c); return Math.abs(q.x) < 1 && Math.abs(q.y) < .985 })) { hit = { p: c.position.clone(), t }; break } }
       if (hit) { const q = felt4.map(p => p.clone().project(c)), area = Math.abs(q.reduce((a, p, i) => { const n = q[(i + 1) % 4]; return a + p.x * n.y - n.x * p.y }, 0)); if (area > top) { top = area; best = hit } } }
-    fit = best || fit; if (!busy) { cam.position.copy(fit.p); look.copy(fit.t); cam.lookAt(look) } draw()
+    if (up) cam.setViewOffset(w, h, 0, -up, w, H2); fit = best || fit; if (!busy) { cam.position.copy(fit.p); look.copy(fit.t); cam.lookAt(look) } draw()
   }
   let look; const draw = () => { if (!ready) return; cast(); if ((busy || fly.children.length) && look2.cam === 'whole' && !noPlate) layered(); else { plateOk = false; R.render(S, cam) } };
 
@@ -578,7 +586,7 @@ const PLAY = (() => {
   }
   function throwDice(vx = (Math.random() * 2 - 1) * 4, vz = -(32 + Math.random() * 8), x0 = 0, z0 = 11.4) {
     if (!canThrow()) { if (ready) { homeDice(); draw() } return } if (ready) land(); busy = true; hush(); turn++; $('oddsbox').hidden = $('menu').hidden = true; const sp = speed;
-    const a = d6(), b = d6(); vals = [a, b];
+    const a = d6(), b = d6(); vals = [a, b]; posed = null;
     if (!ready || still) { if (ready) homeDice(); finish(a, b); pend = null; busy = false; setTimeout(() => $('tot').className = '', 1200); return refresh() }
     let r; for (let i = 0; i < 12; i++) { r = physics(vx * (1 - i * .06), vz + i * .7, x0, z0); if (r.ok) break }
     const fix = r.up.map((u, i) => new THREE.Quaternion().setFromUnitVectors(DIR()[FV.indexOf(vals[i])], DIR()[u[0]])); for (const [t, v, k] of knocks(r.hits)) diceHit(t / sp, v, k);
@@ -621,7 +629,7 @@ const PLAY = (() => {
   function hands() {
     const el = $('cv'); let g = null; const pt = (e, y = 0) => { const r = el.getBoundingClientRect(); ray.setFromCamera({ x: (e.clientX - r.left) / r.width * 2 - 1, y: -(e.clientY - r.top) / r.height * 2 + 1 }, cam); const o = new THREE.Vector3(); return ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -y), o) };
     el.addEventListener('pointerdown', e => {
-      if (busy || !ready) return; const p = pt(e); if (!p) return; try { el.setPointerCapture(e.pointerId) } catch (x) { } g = { id: e.pointerId, x: e.clientX, y: e.clientY, tr: [[e.clientX, e.clientY, e.timeStamp]], z: zone(p.x, p.z), grab: Math.abs(p.x) < 1.2 && Math.abs(p.z - 12.8) < .95, key: under2(p) }; if (g.grab) g.key = null;
+      if (busy || !ready) return; const p = pt(e); if (!p) return; try { el.setPointerCapture(e.pointerId) } catch (x) { } g = { id: e.pointerId, x: e.clientX, y: e.clientY, tr: [[e.clientX, e.clientY, e.timeStamp]], z: zone(p.x, p.z), grab: Math.abs(p.x) < 1.2 && Math.abs(p.z - 12.8) < .95, key: under2(p), die: Math.abs(p.x - HOME[1][0]) < Math.abs(p.x - HOME[0][0]) ? 1 : 0 }; if (g.grab) setDice.n = (setDice.n || 0) + 1; if (g.grab) g.key = null;
       g.hold = setTimeout(() => { if (g && !g.grab) { g.key ? takeKey(g.key) : take(g.z); g.held = 1 } }, 520)
     });
     el.addEventListener('pointermove', e => {
@@ -636,7 +644,8 @@ const PLAY = (() => {
       if (q.drag) { const r = el.getBoundingClientRect(), p = pt(e), out = e.clientY > r.bottom || e.clientY < r.top || !p || Math.abs(p.x) > 5 || p.z > H - .05 || p.z < -Z0; if (e.type !== 'pointerup') return refresh(); if (out) return takeKey(q.key); const z = zone(p.x, p.z), k = z && (z.k === 'place' ? 'pl' + z.n : z.k); return !z || k === q.key || z.k === 'co' || z.k === 'dlo' ? refresh() : moveBet(q.key, z) }
       const l = [e.clientX, e.clientY, e.timeStamp], f = q.tr.find(t => l[2] - t[2] < 130) || q.tr[0], dt = Math.max(16, l[2] - f[2]), vy = (f[1] - l[1]) / dt, vx = (l[0] - f[0]) / dt, d = Math.hypot(l[0] - q.x, l[1] - q.y);
       if (e.type === 'pointerup' && vy > .22 && q.y - l[1] > 30) { const p = q.grab ? dice[0].position : null, z = -(27 + Math.min(2.6, vy) * 7); return throwDice(Math.max(-8, Math.min(8, vx / vy * -z * .45)), z, p ? p.x + .5 : 0, p ? Math.max(5, Math.min(12, p.z)) : 11.4) }
-      if (q.grab) { homeDice(); draw(); if (d < 12) say('Flick the dice up the table to throw'); return } if (e.type === 'pointerup' && d < 12) bet(q.z)
+      if (q.grab) { // tap a die to turn it to its next number; pick them up and put them down to set whatever lands on top
+        const was = posed || vals; if (e.type !== 'pointerup') return setDice(was); const f = d < 12 ? was.map((v, i) => i === q.die ? v % 6 + 1 : v) : dice.map(m => faceUp(m.quaternion)); setDice(f, d < 12); return say('Dice set to ' + f.join(' and ') + '. Flick up to throw') } if (e.type === 'pointerup' && d < 12) bet(q.z)
     }; el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up)
   }
 
@@ -653,22 +662,22 @@ const PLAY = (() => {
       for (const n in M.place) put(s.place, n, M.place[n]); put(s, 'field', M.field); for (const k in M.props) put(s.props, k, M.props[k]); if (!s.hit.length) for (const k in M.ats) put(s.ats, k, M.ats[k]);
       const x = r2(b0 - s.bank); if (x) { undo.push(was); clink() } say(x ? `Rebet ${fmt(x)}${odds === x ? ' in odds' : odds ? `, including ${fmt(odds)} in odds` : ''}${miss ? '. Not enough chips for the rest' : ''}` : miss ? 'Not enough chips to rebet' : 'Everything from the last roll is already up')
     };
-    $('pcam').onclick = () => { if (busy) return; look2.cam = look2.cam === 'whole' ? 'follow' : 'whole'; $('lcam').value = look2.cam; size(); refresh() };
+    $('pcam').onclick = () => { if (busy) return; look2.cam = look2.cam === 'whole' ? 'follow' : 'whole'; size(); refresh() };
     $('podds').onclick = () => { $('menu').hidden = true; $('oddsbox').hidden = !$('oddsbox').hidden; if (!$('oddsbox').hidden) oddsUI() };
     $('oddsbox').onclick = e => { const b = e.target.closest('button'); if (!b || busy) return; const n = +b.dataset.n, x = +b.dataset.x, k = b.dataset.k, q = openBets().find(a => a[0] === k && a[1] === n); if (!q) return; const v = oddsFor(k, n, q[2], x); setOdds(k, n, v); say(!x ? 'Odds off the ' + n : isLay(k) ? fmt(v) + ' laid against the ' + n + ' to win ' + fmt(r2(v / OP[n])) : fmt(v) + ' in odds on the ' + n + ', ' + x + 'x') };
-    const openSet = () => { if (busy) return; $('oddsbox').hidden = true; $('menu').hidden = !$('menu').hidden; $('pb').value = s.start; $('pm').value = s.min; $('pcow').value = s.cow ? 1 : 0; $('plim').value = s.lim; $('pfelt').value = theme; for (const k in look2) $('l' + k).value = look2[k]; $('pvoice').value = voice; $('psnd').value = sound ? 1 : 0; $('pspeed').value = speed }; $('pclose').onclick = () => $('menu').hidden = true; $('t4').onclick = () => { $('tabs').hidden = true; $('t1').click(); openSet() };
+    const openSet = () => { if (busy) return; $('oddsbox').hidden = true; $('menu').hidden = !$('menu').hidden; $('pb').value = s.start; $('pm').value = s.min; $('pcow').value = s.cow ? 1 : 0; $('plim').value = s.lim; $('pfelt').value = theme; for (const k in look2) if ($('l' + k)) $('l' + k).value = look2[k]; $('pvoice').value = voice; $('psnd').value = sound ? 1 : 0; $('pspeed').value = speed }; $('t4').onclick = () => { $('tabs').hidden = true; $('t1').click(); openSet() };
     $('pspd').onclick = () => { speed = speed % 3 + 1; $('pspeed').value = speed; refresh() }; $('pspeed').onchange = e => { speed = +e.target.value; refresh() };
     $('pvoice').onchange = e => { voice = e.target.value; refresh(); voice === 'mute' ? hush() : speak('co7') }; $('psnd').onchange = e => { sound = e.target.value === '1'; refresh(); clink() };
     $('pcow').onchange = e => { s.cow = e.target.value === '1'; undo = []; say(s.cow ? 'Come odds now work on the come-out' : 'Come odds are off on the come-out') };
     $('pfelt').onchange = e => { theme = e.target.value; TH = THEMES[theme]; if (ready) dress(); restyle(); refresh() };
-    for (const k in look2) $('l' + k).onchange = e => { look2[k] = e.target.value; if (k === 'chips') restyle(); if (ready && k === 'dice') paintDice(); if (ready && k === 'floor') carpet(); if (k === 'sfx') tryDice(); if (k === 'cam' || k === 'gfx') size(); refresh() };
+    for (const k in look2) if ($('l' + k)) $('l' + k).onchange = e => { look2[k] = e.target.value; if (k === 'chips') restyle(); if (ready && k === 'dice') paintDice(); if (ready && k === 'floor') carpet(); if (k === 'sfx') tryDice(); refresh() };
     $('plim').onchange = e => { s.lim = e.target.value; undo = []; say('Odds limit is now ' + (s.lim === '345' ? '3x, 4x or 5x by point' : '5x on every point')) };
     $('pm').onchange = e => { s.min = +e.target.value; undo = []; say('Table limits are now ' + fmt(s.min) + ' to ' + fmt(maxBet(s))) };
     document.addEventListener('pointerdown', () => { try { ctx() } catch (e) { } if (voice !== 'mute') getVoice(voice); getReel('win'); getReel('bigwin'); loadFx(); if (!s.rolls && !onPlay(s) && document.body.classList.contains('playing')) speak('hi') }, { once: true, capture: true });
     $('pnew').onclick = () => { if (busy) return; const b = Math.round(+$('pb').value), m = +$('pm').value; if (!(b >= m)) return say('Buy in for at least one minimum bet'); const { cow, lim } = s; s = freshPlay(b, m); Object.assign(s, { cow, lim }); if (st.eq.length > 1) { const E = st.eq; past.unshift({ d: st.at, n: E.length - 1, b: E[0], net: r2(E[E.length - 1] - E[0]), hi: Math.max(...E), lo: Math.min(...E) }); past.length = Math.min(past.length, 30) } st = freshStats(b); speak('hi'); undo = []; hist = []; mem = null; $('menu').hidden = true; say('Welcome to the table. ' + fmt(m) + ' minimum, 5x odds') };
   }
   function load(d) {
-    let o = d && d.s ? d : null; if (!o) try { o = JSON.parse(localStorage.getItem(KEY)) } catch (e) { } if (o && o.s && o.s.props){ ({ s, chip, hist, mem, sound, call, vals } = o); voice = VOICE[o.voice] || o.voice === 'mute' ? o.voice : /^[mb]/.test(o.voice) ? 'm2' : 'f1'; theme = THEMES[o.theme] ? o.theme : 'green'; speed = o.speed || 1; look2 = { ...look2, ...o.look2 }; delete look2.thud; delete look2.clack; if (!FLOORS[look2.floor]) look2.floor = 'damask'; past = o.past || []; st = o.st || freshStats(s.start); if (!o.st) st.eq.push(r2(s.bank + onPlay(s))); s.ats = s.ats || {}; s.hit = s.hit || []; s.lim = s.lim || '5'; s.dpo = s.dpo || 0; s.dlo = s.dlo || {} }
+    let o = d && d.s ? d : null; if (!o) try { o = JSON.parse(localStorage.getItem(KEY)) } catch (e) { } if (o && o.s && o.s.props){ ({ s, chip, hist, mem, sound, call, vals } = o); voice = VOICE[o.voice] || o.voice === 'mute' ? o.voice : /^[mb]/.test(o.voice) ? 'm2' : 'f1'; theme = THEMES[o.theme] ? o.theme : 'green'; speed = o.speed || 1; look2 = { ...look2, ...o.look2, gfx: 'auto' }; delete look2.thud; delete look2.clack; if (!FLOORS[look2.floor]) look2.floor = 'damask'; past = o.past || []; st = o.st || freshStats(s.start); if (!o.st) st.eq.push(r2(s.bank + onPlay(s))); s.ats = s.ats || {}; s.hit = s.hit || []; s.lim = s.lim || '5'; s.dpo = s.dpo || 0; s.dlo = s.dlo || {} }
     if (ready) { homeDice(); dress(); carpet(); paintDice() } restyle(); refresh()
   }
   ui(); restyle();
