@@ -687,5 +687,7 @@ const PLAY = (() => {
     try { look = new THREE.Vector3(); TH = THEMES[theme]; build(); restyle(); refresh(); hands(); $('wait').hidden = true } catch (e) { ready = false; console.error(e); $('wait').textContent = 'This device can’t draw the 3D table. The Simulation tab still works.' }
   };
   const ro3 = new ResizeObserver(size); ro3.observe($('stage'));
-  return { dump, load, boot, refresh, stats, _: { physics, knocks, line, getVoice, get ac() { return ac }, get s() { return s }, get busy() { return busy }, fit: () => [fit.p, fit.t], getReel, get R() { return R }, motion, pay: (a, b, sp) => { vals = [a, b]; finish(a, b); hud(); settleChips(sp) }, scr: (x, z) => { const v = new THREE.Vector3(x, 0, z).project(cam), r = $('cv').getBoundingClientRect(); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height] } } };
+  // What the blackjack table borrows: chips, sounds and the one sound switch
+  const bj = { chipTop: v => chipTop(v, v), clink, stack: () => { real('stack', .25, .3); real('chip', .7, .28) }, rake: () => real('stack', .02, .15, { rate: .94 }), slide: (k = 1) => drag(.11 * k), get sound() { return sound }, set sound(v) { sound = v; save() } };
+  return { bj, dump, load, boot, refresh, stats, _: { physics, knocks, line, getVoice, get ac() { return ac }, get s() { return s }, get busy() { return busy }, fit: () => [fit.p, fit.t], getReel, get R() { return R }, motion, pay: (a, b, sp) => { vals = [a, b]; finish(a, b); hud(); settleChips(sp) }, scr: (x, z) => { const v = new THREE.Vector3(x, 0, z).project(cam), r = $('cv').getBoundingClientRect(); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height] } } };
 })();
