@@ -11,12 +11,13 @@ const CNT = (() => {
      Decks left are read the way the player reads them: from the tray, which shows full 13-card steps (quarter decks).
      quarter: that reading. half: that reading to the nearest half deck. A quarter mark sits exactly between two halves,
      so both are fair: the first (more decks left) is shown, and either is accepted when grading.
-     The true count is cut to half counts: trunc goes toward zero (+2.7 is +2.5, -2.7 is -2.5), floor goes down (-2.7 is -3). */
+     The true count is cut: whole goes toward zero in whole counts (+4.7 is +4, -4.7 is -4); trunc goes toward zero in half
+     counts (+2.7 is +2.5, -2.7 is -2.5); floor goes down in half counts (-2.7 is -3). */
   function divisors(decks, disc, est) {
     const q = Math.max(.25, decks - Math.floor(disc / 13) / 4); if (est !== 'half') return [q];
     const lo = Math.max(.5, Math.floor(q * 2) / 2), hi = Math.max(.5, Math.ceil(q * 2) / 2); return lo === hi ? [hi] : [hi, lo]
   }
-  const half = (x, mode) => { const y = Math.round(x * 2 * 1e6) / 1e6; return (mode === 'floor' ? Math.floor(y) : Math.trunc(y)) / 2 || 0 };
+  const half = (x, mode) => { if (mode === 'whole') return Math.trunc(Math.round(x * 1e6) / 1e6) || 0; const y = Math.round(x * 2 * 1e6) / 1e6; return (mode === 'floor' ? Math.floor(y) : Math.trunc(y)) / 2 || 0 };
   const tcs = (r, divs, mode) => [...new Set(divs.map(d => half(r / d, mode)))];
 
   /* ---------- charts ----------
@@ -79,9 +80,11 @@ const CNT = (() => {
 
   /* ---------- bet spread ----------
      Rows: below 0, then TC 0 to 12 (12 means 12 and up). A half count uses the row below it (+2.5 bets the +2 row).
-     0 means sit out (wong out). Blank rows aren't graded. */
+     A row holds an amount a hand, 'min' (the table minimum) or blank. 0 means sit out (wong out). Blank rows aren't graded.
+     Each row also says how many hands to play there: 1 or 2. */
   const spreadRow = tc => tc < 0 ? 0 : 1 + Math.min(12, Math.floor(tc));
-  const spreadBet = (sp, tc) => { const v = sp && sp[spreadRow(tc)]; return v === '' || v == null || isNaN(v) ? null : +v };
+  const spreadBet = (sp, tc, min) => { const v = sp && sp[spreadRow(tc)]; if (v === 'min') return min ?? null; return v === '' || v == null || isNaN(v) ? null : +v };
+  const spreadHands = (hs, tc) => hs && hs[spreadRow(tc)] === 2 ? 2 : 1;
 
   /* ---------- count checks in test-out mode ----------
      6 decks: 6 to 10 a shoe with at least 5 hands between. 2 decks: 4 to 8 with at least 3 between.
@@ -101,13 +104,21 @@ const CNT = (() => {
 
   /* ---------- drills ---------- */
   const DCOL = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'A'];
-  function drillItems(S, which) { // every index cell for H17, S17 or both, plus insurance
-    const L = []; for (const R of which === 'both' ? ['H17', 'S17'] : [which]) {
+  // drill segments: which tables each one covers
+  const SEG = { hs: ['hard', 'soft'], hd: ['hardDouble'], sd: ['softDouble'], sp: ['split', 'splitDAS'], sr: ['surrender', 'surrenderPair'], ins: ['ins'] };
+  const SEGNAME = { hs: 'Hit / stand', hd: 'Hard doubles', sd: 'Soft doubles', sp: 'Splits', sr: 'Surrenders', ins: 'Insurance' };
+  function drillItems(S, which, segs) { // every index cell for H17, S17 or both, plus insurance; segs: only these segments (all if left out)
+    const on = new Set((segs && segs.length ? segs : Object.keys(SEG)).flatMap(g => SEG[g] || [])), L = [];
+    for (const R of which === 'both' ? ['H17', 'S17'] : [which]) {
       const C = S && S[R]; if (!C) continue;
-      for (const tb in C) for (const k in C[tb]) C[tb][k].forEach((c, j) => { if (typeof c === 'object') L.push({ R, tb, k, j, n: c.n, lt: !!c.lt }) })
+      for (const tb in C) if (on.has(tb)) for (const k in C[tb]) C[tb][k].forEach((c, j) => { if (typeof c === 'object') L.push({ R, tb, k, j, n: c.n, lt: !!c.lt }) })
     }
-    if (L.length) for (const d of [2, 6]) L.push({ R: which === 'both' ? 'H17' : which, tb: 'ins', k: d, j: 9, n: S.ins[d], lt: false });
+    if (S && (S.H17 || S.S17) && on.has('ins')) for (const d of [2, 6]) L.push({ R: which === 'both' ? 'H17' : which, tb: 'ins', k: d, j: 9, n: S.ins[d], lt: false });
     return L
+  }
+  function cellItem(S, m) { // the drill question for one remembered cell { R, tb, k, j }, if the count still has an index there
+    if (!S) return null; if (m.tb === 'ins') return { R: m.R || 'H17', tb: 'ins', k: +m.k, j: 9, n: S.ins[m.k > 2 ? 6 : 2], lt: false };
+    const c = S[m.R] && S[m.R][m.tb] && S[m.R][m.tb][m.k] && S[m.R][m.tb][m.k][m.j]; return c && typeof c === 'object' ? { R: m.R, tb: m.tb, k: m.k, j: m.j, n: c.n, lt: !!c.lt } : null
   }
   const NAMES = { hard: 'Hard hit/stand', soft: 'Soft hit/stand', hardDouble: 'Hard double', softDouble: 'Soft double', split: 'Split, no DAS', splitDAS: 'Split, DAS', surrender: 'Surrender', surrenderPair: 'Surrender, pair', ins: 'Insurance' };
   const drillVerb = d => d.tb === 'ins' ? 'Insure' : { hard: 'Stand', soft: 'Stand' }[d.tb] || VERB[d.tb][0].toUpperCase() + VERB[d.tb].slice(1);
@@ -120,6 +131,6 @@ const CNT = (() => {
     return { cards: rnd(2) ? [card(a), card(b)] : [card(b), card(a)], up }
   }
 
-  return { HILO, tag, rc, divisors, half, tcs, parse, indexCount, play, insIndex, words, sgn, spreadRow, spreadBet, QUIZ, quizPlan, quizNow, drillItems, drillHand, drillVerb, drillOp, NAMES, DCOL };
+  return { HILO, tag, rc, divisors, half, tcs, parse, indexCount, play, insIndex, words, sgn, spreadRow, spreadBet, spreadHands, QUIZ, quizPlan, quizNow, SEG, SEGNAME, drillItems, cellItem, drillHand, drillVerb, drillOp, NAMES, DCOL, TABLES };
 })();
 if (typeof module !== 'undefined') module.exports = CNT;
