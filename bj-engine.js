@@ -7,7 +7,7 @@ const BJ = (() => {
   const val = c => { const r = c % 13; return r > 8 ? 10 : r + 1 };
   const total = cs => { let t = 0, a = false; for (let i = 0; i < cs.length; i++) { const v = val(cs[i]); t += v; if (v === 1) a = true } return a && t < 12 ? { t: t + 10, soft: true } : { t, soft: false } };
   const T = cs => total(cs).t, natural = h => h.cards.length === 2 && !h.split && T(h.cards) === 21;
-  const RULES = { decks: 6, h17: true, das: true, ls: true, rsa: false, pen: 4.5, bias: 0, errs: 0 }, MAX = 4; // MAX: hands per spot after splits
+  const RULES = { decks: 6, h17: true, das: true, ls: true, rsa: false, pen: 4.5, vary: 0, bias: 0, errs: 0 }, MAX = 4; // MAX: hands per spot after splits
   const maxPen = d => d - .25;
   const ev = (g, o) => { if (g.ev) g.ev.push(o) };
   function mix(a, rnd) { for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1), x = a[i]; a[i] = a[j]; a[j] = x } return a }
@@ -15,7 +15,8 @@ const BJ = (() => {
   let RND = secure;
   function shuffle(g, rnd) { // a whole new shoe: every card back in, one burned
     if (rnd) RND = rnd; const n = g.rules.decks * 52, a = new Array(n); for (let i = 0; i < n; i++) a[i] = i % 52;
-    const b = Math.max(-5, Math.min(5, Math.round(g.rules.bias || 0))), s = Math.sign(b) * SKEW[Math.abs(b)]; g.n = n; g.shoe = s ? skew(a, s) : mix(a, RND); g.disc = [g.shoe.pop()]; g.burn = 1; g.cut = false; ev(g, { t: 'shuffle' })
+    const b = Math.max(-5, Math.min(5, Math.round(g.rules.bias || 0))), s = Math.sign(b) * SKEW[Math.abs(b)]; g.n = n; g.shoe = s ? skew(a, s) : mix(a, RND); g.disc = [g.shoe.pop()]; g.burn = 1; g.cut = false;
+    const v = Math.round(g.rules.vary || 0); g.cutAt = Math.max(26, Math.min(n - 13, Math.round(g.rules.pen * 52) + (v ? RND(2 * v + 1) - v : 0))); ev(g, { t: 'shuffle' }) // vary: the cut card lands up to that many cards either side of pen
   }
   // Skewed shoe for practice (rules.bias, -5 to 5): every card gets a random key nudged by its count tag, and the highest keys come out first.
   // Below 0, high cards come early and the count runs negative for the rest of the shoe; above 0, the reverse. Still every card exactly once.
@@ -27,7 +28,7 @@ const BJ = (() => {
   }
   function draw(g) {
     if (!g.shoe.length) { g.shoe = mix(g.disc, RND); g.disc = []; g.burn = 0; g.cut = true; ev(g, { t: 'reshuffle' }) } // only with a very deep cut card: the discards go back in so the round can finish
-    const c = g.shoe.pop(); if (!g.cut && g.n - g.shoe.length >= g.rules.pen * 52) { g.cut = true; ev(g, { t: 'cut' }) } return c
+    const c = g.shoe.pop(); if (!g.cut && g.n - g.shoe.length >= (g.cutAt || g.rules.pen * 52)) { g.cut = true; ev(g, { t: 'cut' }) } return c
   }
   const give = (g, i) => { const c = draw(g); g.hands[i].cards.push(c); ev(g, { t: 'card', to: i, c }); return c };
   function deal(g, bets) { // bets: [{ spot, bet }]

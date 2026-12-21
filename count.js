@@ -14,11 +14,19 @@ const CNT = (() => {
      The true count is cut: whole goes toward zero in whole counts (+4.7 is +4, -4.7 is -4); trunc goes toward zero in half
      counts (+2.7 is +2.5, -2.7 is -2.5); floor goes down in half counts (-2.7 is -3). */
   function divisors(decks, disc, est) {
+    if (est === 'auto') est = decks > 2 ? 'half' : 'quarter'; // auto: half decks with 6 or 8 decks, quarter decks with 2
     const q = Math.max(.25, decks - Math.floor(disc / 13) / 4); if (est !== 'half') return [q];
     const lo = Math.max(.5, Math.floor(q * 2) / 2), hi = Math.max(.5, Math.ceil(q * 2) / 2); return lo === hi ? [hi] : [hi, lo]
   }
   const half = (x, mode) => { if (mode === 'whole') return Math.trunc(Math.round(x * 1e6) / 1e6) || 0; const y = Math.round(x * 2 * 1e6) / 1e6; return (mode === 'floor' ? Math.floor(y) : Math.trunc(y)) / 2 || 0 };
   const tcs = (r, divs, mode) => [...new Set(divs.map(d => half(r / d, mode)))];
+  // The true counts a decision is graded against, with some grace: any deck reading within one tray step (13 cards) of the real one,
+  // and when the count cuts to 0, the side the running count is on too (RC -2 at TC 0 also counts as just below 0).
+  function grades(rc, decks, disc, est, mode) {
+    const out = new Set(), step = mode === 'whole' ? 1 : .5;
+    for (const k of [0, -13, 13]) for (const t of tcs(rc, divisors(decks, Math.max(0, Math.min(decks * 52 - 13, disc + k)), est), mode)) { out.add(t); if (t === 0 && rc) out.add(Math.sign(rc) * step) }
+    return [...out]
+  }
 
   /* ---------- charts ----------
      A chart has one table per decision. Rows are keyed by hand, columns run dealer 2 to 10, then ace.
@@ -131,6 +139,6 @@ const CNT = (() => {
     return { cards: rnd(2) ? [card(a), card(b)] : [card(b), card(a)], up }
   }
 
-  return { HILO, tag, rc, divisors, half, tcs, parse, indexCount, play, insIndex, words, sgn, spreadRow, spreadBet, spreadHands, QUIZ, quizPlan, quizNow, SEG, SEGNAME, drillItems, cellItem, drillHand, drillVerb, drillOp, NAMES, DCOL, TABLES };
+  return { HILO, tag, rc, divisors, half, tcs, grades, parse, indexCount, play, insIndex, words, sgn, spreadRow, spreadBet, spreadHands, QUIZ, quizPlan, quizNow, SEG, SEGNAME, drillItems, cellItem, drillHand, drillVerb, drillOp, NAMES, DCOL, TABLES };
 })();
 if (typeof module !== 'undefined') module.exports = CNT;

@@ -19,10 +19,9 @@ select,input{background:var(--deep);width:100%}
 :focus-visible{outline:3px solid var(--sun);outline-offset:2px}
 main,header{max-width:760px;margin:auto;padding-inline:16px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-#upright{display:none}@media (orientation:landscape) and (max-height:540px) and (pointer:coarse){#upright{display:flex;position:fixed;inset:0;z-index:2147483647;align-items:center;justify-content:center;padding:24px;text-align:center;background:#210d0a;color:#e8d9b8;font:600 20px/1.3 Barlow,system-ui,sans-serif}}</style>
+</style>
 </head>
 <body class="playing">
-<div id="upright" aria-live="polite">Turn your phone upright to play.</div>
 <style>
 html,body{height:100%}html{background:#210d0a}body.playing{background:#210d0a}@media (display-mode:standalone){html,body.playing{height:100vh}}
 #tabs{position:fixed;z-index:20;right:12px;top:calc(env(safe-area-inset-top,0px) + 54px);width:210px;background:#2a100b;border:2px solid #c9973f;border-radius:14px;padding:6px;box-shadow:0 12px 30px #000b}#tabs[hidden]{display:none}body:not(.bj) #tabs #t6{display:none}#t6 small{float:right;font-size:14px;color:#f8d24a}
