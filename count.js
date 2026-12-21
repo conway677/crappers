@@ -8,16 +8,17 @@ const CNT = (() => {
   const rc = (S, cards) => { let t = 0; for (const c of cards) t += tag(S, c); return t };
 
   /* ---------- true count ----------
-     Decks left are read the way the player reads them: from the tray, which shows full 13-card steps (quarter decks).
-     quarter: that reading. half: that reading to the nearest half deck. A quarter mark sits exactly between two halves,
-     so both are fair: the first (more decks left) is shown, and either is accepted when grading.
+     Decks left are read the way the player reads them, off the tray: the cards not in it, to the nearest quarter or half deck.
+     Within a card of the mark half-way between two halves, both are fair: the first (more decks left) is shown, and either is accepted.
      The true count is cut: whole goes toward zero in whole counts (+4.7 is +4, -4.7 is -4); trunc goes toward zero in half
      counts (+2.7 is +2.5, -2.7 is -2.5); floor goes down in half counts (-2.7 is -3). */
-  function divisors(decks, disc, est) {
-    if (est === 'auto') est = decks > 2 ? 'half' : 'quarter'; // auto: half decks with 6 or 8 decks, quarter decks with 2
-    const q = Math.max(.25, decks - Math.floor(disc / 13) / 4); if (est !== 'half') return [q];
-    const lo = Math.max(.5, Math.floor(q * 2) / 2), hi = Math.max(.5, Math.ceil(q * 2) / 2); return lo === hi ? [hi] : [hi, lo]
+  function divisors(decks, disc, est) { // decks left from the cards not in the tray, to the nearest quarter or half; within a card of a half-way mark both
+    if (est === 'auto') est = decks > 2 ? 'half' : 'quarter'; const r = Math.max(0, decks * 52 - disc) / 52;
+    if (est !== 'half') return [Math.max(.25, Math.round(r * 4) / 4)];
+    const h = r * 2, f = h - Math.floor(h), lo = Math.max(.5, Math.floor(h) / 2), hi = Math.max(.5, Math.ceil(h) / 2);
+    return Math.abs(f - .5) <= 1 / 26 && lo !== hi ? [hi, lo] : [Math.max(.5, Math.round(h) / 2)]
   }
+
   const half = (x, mode) => { if (mode === 'whole') return Math.trunc(Math.round(x * 1e6) / 1e6) || 0; const y = Math.round(x * 2 * 1e6) / 1e6; return (mode === 'floor' ? Math.floor(y) : Math.trunc(y)) / 2 || 0 };
   const tcs = (r, divs, mode) => [...new Set(divs.map(d => half(r / d, mode)))];
   // The true counts a decision is graded against, with some grace: any deck reading within one tray step (13 cards) of the real one,
