@@ -15,10 +15,10 @@ const BJ = (() => {
   let RND = secure;
   function shuffle(g, rnd) { // a whole new shoe: every card back in, one burned
     if (rnd) RND = rnd; const n = g.rules.decks * 52, a = new Array(n); for (let i = 0; i < n; i++) a[i] = i % 52;
-    g.n = n; g.shoe = mix(a, RND); g.disc = [g.shoe.pop()]; g.cut = false; ev(g, { t: 'shuffle' })
+    g.n = n; g.shoe = mix(a, RND); g.disc = [g.shoe.pop()]; g.burn = 1; g.cut = false; ev(g, { t: 'shuffle' })
   }
   function draw(g) {
-    if (!g.shoe.length) { g.shoe = mix(g.disc, RND); g.disc = []; g.cut = true; ev(g, { t: 'reshuffle' }) } // only with a very deep cut card: the discards go back in so the round can finish
+    if (!g.shoe.length) { g.shoe = mix(g.disc, RND); g.disc = []; g.burn = 0; g.cut = true; ev(g, { t: 'reshuffle' }) } // only with a very deep cut card: the discards go back in so the round can finish
     const c = g.shoe.pop(); if (!g.cut && g.n - g.shoe.length >= g.rules.pen * 52) { g.cut = true; ev(g, { t: 'cut' }) } return c
   }
   const give = (g, i) => { const c = draw(g); g.hands[i].cards.push(c); ev(g, { t: 'card', to: i, c }); return c };
