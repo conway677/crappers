@@ -230,8 +230,9 @@ const PLAY = (() => {
   const glowOf = c => { if (typeof c !== 'string' || c[0] !== '#' || c.length < 7) return 'rgba(255,255,255,.32)'; const n = parseInt(c.slice(1, 7), 16); return `rgba(${n >> 16},${n >> 8 & 255},${n & 255},.32)` }; // the glow at about a third
   function neon(g, blur = 14) { // retro: each line and letter on the felt glows in its own colour, like neon tubing
     for (const k of ['fillText', 'strokeText', 'stroke']) { const f = g[k].bind(g); g[k] = (...a) => { const col = k === 'fillText' ? g.fillStyle : g.strokeStyle; g.save(); g.shadowColor = glowOf(col); g.shadowBlur = blur; f(...a); g.restore() } } }
+  const feltK = () => Math.min(2.8, ((R && R.capabilities.maxTextureSize) || 4096) / 1080); // felt print scale: sharper where the GPU allows
   function layout() {
-    const K = 2.2, [c, g] = cv(1000 * K, 1080 * K); cloth(g, c.width, c.height); g.scale(K, K); if (retro()) neon(g); g.strokeStyle = TH.line; g.lineWidth = 5; g.lineJoin = g.lineCap = 'round';
+    const K = feltK(), [c, g] = cv(1000 * K, 1080 * K); cloth(g, c.width, c.height); g.scale(K, K); if (retro()) neon(g); g.strokeStyle = TH.line; g.lineWidth = 5; g.lineJoin = g.lineCap = 'round';
     const L = (...p) => { g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke() }, cx = (X0 + X1) / 2, my = i => (YR[i] + YR[i + 1]) / 2;
     const outer = () => { g.beginPath(); g.moveTo(12, YR[0]); g.lineTo(12, 860); g.arcTo(12, YR[5], 112, YR[5], 100); g.lineTo(X1, YR[5]); g.lineTo(X1, YR[0]); g.closePath() }, inside = () => { g.beginPath(); g.moveTo(X0, YR[0]); g.lineTo(X0, YR[4] - 46); g.arcTo(X0, YR[4], X0 + 46, YR[4], 46); g.lineTo(X1, YR[4]); g.lineTo(X1, YR[0]); g.closePath() };
     if (TH.box) { TH.bare ? inside() : outer(); g.fillStyle = TH.box; g.fill() }
@@ -247,7 +248,7 @@ const PLAY = (() => {
   }
   const CELL = [['h4', 0, 0, 2, 2, '7 to 1'], ['h6', 1, 0, 3, 3, '9 to 1'], ['h8', 2, 0, 4, 4, '9 to 1'], ['h10', 3, 0, 5, 5, '7 to 1'], ['p2', 0, 1, 1, 1, '30 to 1'], ['p3', 1, 1, 1, 2, '15 to 1'], ['p11', 2, 1, 5, 6, '15 to 1'], ['p12', 3, 1, 6, 6, '30 to 1']];
   function middle() {
-    const K = 2.2, [c, g] = cv(1000 * K, 540 * K); cloth(g, c.width, c.height); g.scale(K, K); if (retro()) neon(g); g.strokeStyle = TH.line; g.lineWidth = 5;
+    const K = feltK(), [c, g] = cv(1000 * K, 540 * K); cloth(g, c.width, c.height); g.scale(K, K); if (retro()) neon(g); g.strokeStyle = TH.line; g.lineWidth = 5;
     for (const [, x, y, a, b, p] of CELL) { const X = 20 + x * 240, Y = 14 + y * 136, D = y ? TH.horn : TH.hard; g.fillStyle = TH.cell[y]; g.fillRect(X, Y, 240, 136); g.strokeRect(X, Y, 240, 136); die2(g, a, X + 62, Y + 22, 54, D); die2(g, b, X + 124, Y + 22, 54, D); txt(g, p, X + 120, Y + 107, 36, TH.line, { num: 1 }) }
     [['SEVEN', '4 to 1', 20], ['ANY CRAPS', '7 to 1', 500]].forEach(([t, p, x]) => { g.fillStyle = TH.cell[0]; g.fillRect(x, 286, 480, 120); g.strokeRect(x, 286, 480, 120); txt(g, t, x + 240, 328, 50, TH.come, { sh: 3, edge: TH.edge, ew: 6 }); txt(g, p, x + 240, 380, 36, TH.line, { num: 1 }) });
     for (const [t, p, x, w, ns] of [['SMALL', '34 to 1', 20, 360, ATS.small[0]], ['ALL', '175 to 1', 380, 240, []], ['TALL', '34 to 1', 620, 360, ATS.tall[0]]]) { const m = x + w / 2; g.fillStyle = TH.ats; g.fillRect(x, 406, w, 124); g.strokeRect(x, 406, w, 124); ns.forEach((n, i) => txt(g, n, m - 124 + i * 62, 440, 46, GOLD, { num: 1 })); if (ns.length) { const a = wide(g, t, 34), b = wide(g, p, 32, 1), q = m - (a + b + 16) / 2; txt(g, t, q + a / 2, 500, 34, '#fff'); txt(g, p, q + a + 16 + b / 2, 500, 32, '#fff', { num: 1 }) } else { txt(g, t, m, 444, 48, GOLD); txt(g, p, m - 12, 500, 31, '#fff', { num: 1 }) } }
@@ -334,7 +335,7 @@ const PLAY = (() => {
   }
   function chipTop(den, label) { // retro: the chip as 24 by 24 pixel art, its value written in the pixel font over it
     if (!retro()) return chipTop0(den, label); const c = pixelate(chipTop0(den, ''), 32), g = c.getContext('2d'), t = String(label);
-    g.fillStyle = g.strokeStyle = '#1a0a2e'; g.lineWidth = 5; g.lineJoin = 'miter'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `${t.length < 3 ? 118 : t.length < 4 ? 90 : 68}px PixC,monospace`; g.strokeText(t, 96, 102); g.fillText(t, 96, 102); return c }
+    g.fillStyle = g.strokeStyle = '#1a0a2e'; g.lineWidth = t.length < 3 ? 5 : 3; g.lineJoin = 'miter'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `${t.length < 3 ? 118 : t.length < 4 ? 80 : 62}px PixC,monospace`; /* 3 and 4 digits: a size smaller and a thinner outline, so they don't crowd the inlay */ g.strokeText(t, 96, 102); g.fillText(t, 96, 102); return c }
   function pixelate(c, n) { const [a, g] = cv(n, n); g.drawImage(c, 0, 0, n, n); const [b, h] = cv(c.width, c.height); h.imageSmoothingEnabled = false; h.drawImage(a, 0, 0, c.width, c.height); return b }
   function chipTop0(den, label) {
     const [, col, , alt] = DEN.find(d => d[0] === den), [c, g] = cv(192, 192), ring = (q, w, k) => { g.strokeStyle = k; g.lineWidth = w; g.beginPath(); g.arc(0, 0, q, 0, 7); g.stroke() }; g.translate(96, 96); g.fillStyle = col; g.beginPath(); g.arc(0, 0, 96, 0, 7); g.fill();
@@ -378,7 +379,7 @@ const PLAY = (() => {
     const m = new THREE.Mesh(g, mat); m.rotation.x = -Math.PI / 2; m.position.y = y; m.castShadow = m.receiveShadow = true; S.add(m); return m
   }
   function build() {
-    const el = $('cv'); R = new THREE.WebGLRenderer({ canvas: el, antialias: true }); R.outputEncoding = THREE.sRGBEncoding; R.toneMapping = THREE.LinearToneMapping; R.toneMappingExposure = .74; R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
+    const el = $('cv'); R = new THREE.WebGLRenderer({ canvas: el, antialias: (devicePixelRatio || 1) < 2.5, powerPreference: 'high-performance' }); /* on 3x phone screens the pixels are fine enough that 4x multisampling only costs frame rate */ R.outputEncoding = THREE.sRGBEncoding; R.toneMapping = THREE.LinearToneMapping; R.toneMappingExposure = .74; R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
     S = new THREE.Scene(); S.background = new THREE.Color('#160b0d'); S.fog = new THREE.Fog('#160b0d', 45, 95); cam = new THREE.PerspectiveCamera(38, 1, .1, 200); ray = new THREE.Raycaster();
     // soft box lights reflected in the dice, chips and lacquer
     const es = new THREE.Scene(), em = (c, k) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k), side: THREE.DoubleSide }), panel = (w, h, x, y, z, c, k) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), em(c, k)); m.position.set(x, y, z); m.lookAt(0, 0, 0); es.add(m) };
