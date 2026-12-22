@@ -88,7 +88,7 @@ body.bj{overflow:hidden;background:#210d0a;height:100%}body:not(.bj) #bj{display
   }
   // Print colours per felt. blue follows the craps Vegas blue layout: lighter blue betting boxes, overlapping circles on the bare cloth, peach lettering, red pinstripes
   const INK = { gold: '#f0c24b', text: '#f3ead6cc', line: '#f3ead655' }, INKS = { retro: { gold: '#ffdd00', text: '#ddc8f0', line: '#b898d8' }, navy: { gold: '#f8d640', text: '#f3ead6dd', line: '#f8d64088' } }, PRINT = { blue: { cloth: '#1c4fa6', arcs: '#2659ad', box: '#4c82c6', edge: '#f6ebdc', red: '#dc1c2c', gold: '#f7cf9c', text: '#fbe6c4', line: '#f6ebdccc' } };
-  const glowOf = c => { if (typeof c !== 'string' || c[0] !== '#' || c.length < 7) return 'rgba(255,255,255,.5)'; const n = parseInt(c.slice(1, 7), 16); return `rgba(${n >> 16},${n >> 8 & 255},${n & 255},.5)` }; // the glow at half strength
+  const glowOf = c => { if (typeof c !== 'string' || c[0] !== '#' || c.length < 7) return 'rgba(255,255,255,.32)'; const n = parseInt(c.slice(1, 7), 16); return `rgba(${n >> 16},${n >> 8 & 255},${n & 255},.32)` }; // the glow at about a third
   function neon(g, blur = 9) { // retro: the felt's lines and letters glow in their own colour, like neon tubing
     for (const k of ['fillText', 'strokeText', 'stroke']) { const f = g[k].bind(g); g[k] = (...a) => { const col = k === 'fillText' ? g.fillStyle : g.strokeStyle; g.save(); g.shadowColor = glowOf(col); g.shadowBlur = blur; f(...a); g.restore() } } return true }
   function felt() {

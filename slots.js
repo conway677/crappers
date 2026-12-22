@@ -82,102 +82,154 @@ var SLOTS = (() => {
     g.fillStyle = hi; g.globalAlpha = .08; g.fillRect(0, 0, w, h); g.globalAlpha = 1;
   }
   // ---------- build ----------
+  // The whole row draws in about a dozen calls: every picture sits in one atlas texture, every reel strip in a
+  // second, and the solid parts are merged by material. Lights and reels move by rewriting colours and UVs.
   function build(THREE, o) {
-    const F = { logo: o.logo, text: o.text }, retro = o.retro, made = [];
-    const T = (c, k) => { if (retro) { const [s, g] = cv(Math.max(8, c.width / (k || 3) | 0), Math.max(8, c.height / (k || 3) | 0)); g.drawImage(c, 0, 0, s.width, s.height); c = s } const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; if (retro) { t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false } else t.anisotropy = 4; made.push(t); return t };
-    const B = (map, x) => { const m = new THREE.MeshBasicMaterial(Object.assign({ map, fog: false, toneMapped: false }, x)); made.push(m); return m };
-    const geo = []; const G3 = g => (geo.push(g), g);
-    const lac = new THREE.MeshStandardMaterial({ color: retro ? '#0c0814' : '#160d12', roughness: .35, metalness: .3 }), chrome = new THREE.MeshStandardMaterial({ color: '#d8d8e0', metalness: 1, roughness: .18 }); made.push(lac, chrome);
-    const box = G3(new THREE.BoxGeometry(1, 1, 1)), plane = G3(new THREE.PlaneGeometry(1, 1)), cyl = G3(new THREE.CylinderGeometry(1, 1, 1, 18)), ball = G3(new THREE.SphereGeometry(1, 14, 10));
-    const C0 = .5, NS = 10, reelGeo = G3(new THREE.CylinderGeometry(.6, .6, .72, 40, 1, true)); reelGeo.rotateZ(Math.PI / 2); /* reel strips are 512 x 98: ten symbols round, square on the drum */
-    const group = new THREE.Group(), live = [];
-    const mesh = (g, m, x, y, z, sx, sy, sz, p) => { const k = new THREE.Mesh(g, m); k.position.set(x, y, z); k.scale.set(sx, sy, sz); (p || group).add(k); return k };
-    const Y0 = -4.6, Z = -32;
+    const F = { logo: o.logo, text: o.text }, retro = o.retro, made = [], V3 = THREE.Vector3;
+    const mat4 = (x, y, z, sx = 1, sy = 1, sz = 1, rx = 0, ry = 0, rz = 0) => new THREE.Matrix4().compose(new V3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new V3(sx, sy, sz));
+    // --- atlas of pictures ---
+    const items = []; const pic = (c) => { const it = { c }; items.push(it); return it };
+    // --- quads on the atlas ---
+    const Q = { pos: [], uv: [], col: [], idx: [] }; const quads = [];
+    const quad = (m, it, col = [1, 1, 1]) => { const q = { n: Q.pos.length / 3, it, col }; for (const [u, v] of [[0, 1], [1, 1], [0, 0], [1, 0]]) { const p = new V3(u - .5, v - .5, 0).applyMatrix4(m); Q.pos.push(p.x, p.y, p.z); Q.uv.push(0, 0); Q.col.push(...col) } Q.idx.push(q.n, q.n + 2, q.n + 1, q.n + 2, q.n + 3, q.n + 1); quads.push(q); return q };
+    // --- solid parts, merged by material ---
+    const bins = {}; const solid = (key, geo, m, col) => { const g = geo.index ? geo.toNonIndexed() : geo.clone(); g.applyMatrix4(m); if (col) { const n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set(col, i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)) } (bins[key] = bins[key] || []).push(g); const b = bins[key]; return { key, k: b.length - 1 } };
+    const box = new THREE.BoxGeometry(1, 1, 1), cyl = new THREE.CylinderGeometry(1, 1, 1, 14), ball = new THREE.SphereGeometry(1, 10, 8); made.push(box, cyl, ball);
+    const C = c => new THREE.Color(c).toArray();
+    // --- reel strips (second atlas) ---
+    const NS = 10, C0 = .5, SW = 2048, SH = 1280, [SC, sgx] = cv(SW, SH);
+    const strips = { video: 0, drum: 0 };
+    const live = [], Y0 = -4.6, Z = -32;
+    // the button deck art is the same on every machine
+    const deckPic = (() => { const [c, g] = cv(256, 64); g.fillStyle = '#120a10'; g.fillRect(0, 0, 256, 64); ['#ff3b3b', '#ffd34d', '#ffd34d', '#3bff7a', '#3bb8ff'].forEach((col, k) => { rr(g, 14 + k * 48, 20, 38, 26, 6); g.fillStyle = col; g.fill() }); return pic(c) })();
+    const pointerPic = (() => { const [c, g] = cv(64, 64); g.fillStyle = '#e8e8f0'; g.beginPath(); g.moveTo(32, 60); g.lineTo(10, 6); g.lineTo(54, 6); g.fill(); return pic(c) })();
+    const reelQ = { pos: [], uv: [], idx: [] }, reelParts = []; // video columns and drums, one mesh
+    const glow = { pos: [], col: [], parts: [] }; // candles and LED strips, one mesh with vertex colours
+    const addGlow = (geo, m, col) => { const g = (geo.index ? geo.toNonIndexed() : geo.clone()).applyMatrix4(m), p = g.attributes.position.array, part = { a: glow.pos.length / 3, n: p.length / 3, col: col.slice() }; glow.pos.push(...p); for (let i = 0; i < part.n; i++) glow.col.push(...col); glow.parts.push(part); g.dispose(); return part };
+    const levers = [], wheels = [];
     GAMES.forEach((G, i) => {
-      const X = (i - 5.5) * 4, M = new THREE.Group(); M.position.set(X, 0, Z); group.add(M); const [ca, cb, hi] = G.c;
-      const trim = new THREE.MeshStandardMaterial({ color: shade(ca, -.2), metalness: .6, roughness: .3, emissive: retro ? ca : '#000', emissiveIntensity: retro ? .35 : 0 }); made.push(trim);
-      const S = { G, kind: G.kind, reels: [], next: performance.now() + rnd(1500, 14000), win: 0, ph: Math.random() * 1000, bulbs: [] };
-      // base, button deck and side trim are the same on every cabinet
-      mesh(box, lac, 0, Y0 + 1.75, 0, 3.2, 3.5, 2.4, M); mesh(box, chrome, 0, Y0 + .12, 0, 3.24, .24, 2.44, M);
-      { const [c, g] = cv(256, 64); g.fillStyle = '#120a10'; g.fillRect(0, 0, 256, 64); ['#ff3b3b', '#ffd34d', '#ffd34d', '#3bff7a', '#3bb8ff'].forEach((col, k) => { rr(g, 14 + k * 48, 20, 38, 26, 6); g.fillStyle = col; g.fill() }); const d = mesh(box, [lac, lac, B(T(c)), lac, lac, lac], 0, -1.02, .75, 3.2, .3, 1.0, M); d.rotation.x = .25 }
-      for (const sx of [-1, 1]) mesh(box, trim, sx * 1.62, .9, .05, .1, 3.6, 2.2, M);
-      const up = G.kind === 'video' ? 4.7 : 3.7, top = -.85 + up; mesh(box, lac, 0, -.85 + up / 2, -.15, 3.2, up, 2.1, M);
+      const X = (i - 5.5) * 4, [ca, cb, hi] = G.c, at = (x, y, z, ...r) => mat4(X + x, y, Z + z, ...r);
+      const S = { G, kind: G.kind, reels: [], next: performance.now() + rnd(1500, 14000), win: 0, ph: Math.random() * 1000 | 0, X };
+      const trimCol = C(retro ? ca : shade(ca, -.2));
+      solid('lac', box, at(0, Y0 + 1.75, 0, 3.2, 3.5, 2.4)); solid('chrome', box, at(0, Y0 + .12, 0, 3.24, .24, 2.44));
+      solid('lac', box, at(0, -1.02, .75, 3.2, .3, 1.0, .25)); quad(at(0, -1.02 + Math.cos(.25) * .151, .75 + Math.sin(.25) * .151, 3.2, 1.0, 1, .25 - Math.PI / 2), deckPic);
+      for (const sx of [-1, 1]) solid('trim', box, at(sx * 1.62, .9, .05, .1, 3.6, 2.2), trimCol);
+      const up = G.kind === 'video' ? 4.7 : 3.7, top = -.85 + up; solid('lac', box, at(0, -.85 + up / 2, -.15, 3.2, up, 2.1));
       if (G.kind === 'video') {
-        // big portrait screen: themed art, reels in the middle, logo at the top
         const [c, g] = cv(256, 384); scene(g, G, 256, 384, F); logo(g, G.name, 128, 56, 230, 44, F, hi, ca);
         g.fillStyle = 'rgba(0,0,0,.45)'; rr(g, 14, 108, 228, 150, 10); g.fill(); g.lineWidth = 4; g.strokeStyle = hi; g.stroke();
         g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(14, 330, 228, 40); g.fillStyle = hi; g.font = `22px ${F.logo}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('GRAND  $' + (10000 + i * 3571 | 0).toLocaleString(), 128, 350);
-        const scr = mesh(plane, B(T(c)), 0, -.75 + up / 2 + .05, .96, 2.86, 4.3, 1, M); S.screen = scr.material;
-        mesh(box, chrome, 0, top - .05, .92, 3.0, .08, .1, M); mesh(box, chrome, 0, -.62, .92, 3.0, .08, .1, M);
-        // the reels: five columns of a symbol strip that scroll
-        const [sc, sg] = cv(64, 64 * NS); sg.fillStyle = 'rgba(0,0,0,0)'; G.syms.forEach((k, j) => drawSym(sg, k, 32, 32 + j * 64, 50, F));
-        const [bc, bg] = cv(64, 64 * NS); for (let r = -3; r <= 3; r++) { bg.globalAlpha = .22; bg.drawImage(sc, 0, r * 9); bg.drawImage(sc, 0, r * 9 + 64 * NS * (r < 0 ? 1 : -1)) }
-        const sharp = T(sc), blur = T(bc); for (const t of [sharp, blur]) { t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, 3 / NS) }
+        S.screen = quad(at(0, -.75 + up / 2 + .05, .96, 2.86, 4.3), pic(c));
+        solid('chrome', box, at(0, top - .05, .92, 3.0, .08, .1)); solid('chrome', box, at(0, -.62, .92, 3.0, .08, .1));
+        // five columns, each a window onto a doubled strip so it never has to wrap
+        const col0 = strips.video++ * 140; for (const [blur, x0] of [[0, col0], [1, col0 + 68]]) for (let j = 0; j < NS * 2; j++) { if (!blur) drawSym(sgx, G.syms[j % NS], x0 + 32, 32 + j * 64, 50, F) }
+        { const [t, tg] = cv(64, 64 * NS * 2); tg.drawImage(SC, col0, 0, 64, 64 * NS * 2, 0, 0, 64, 64 * NS * 2); for (let r = -8; r <= 8; r++) { sgx.globalAlpha = .1; sgx.drawImage(t, col0 + 68, r * 4) } sgx.globalAlpha = 1 } /* motion blur: many faint copies make a smooth smear */
         const ry = -.75 + up / 2 + .05 + (384 / 2 - 183) / 384 * 4.3;
-        for (let k = 0; k < 5; k++) { const ms = B(sharp.clone(), { transparent: true, alphaTest: .05 }), mb = B(blur.clone(), { transparent: true, alphaTest: .02 }); for (const m of [ms, mb]) { m.map.needsUpdate = true; made.push(m.map) } const m = mesh(plane, ms, (k - 2) * .5, ry, .97, .48, 1.62, 1, M); const p = Math.floor(rnd(0, NS)); S.reels.push({ m, ms, mb, p, set(v) { this.p = v; for (const t of [ms.map, mb.map]) t.offset.y = v / NS } }); S.reels[k].set(p) }
-        // light strips up the sides, and a shaped sign on top
-        S.leds = [-1, 1].map(sx => { const m = B(null, { color: new THREE.Color(hi) }); return mesh(box, m, sx * 1.5, -.75 + up / 2, 1.0, .07, up - .3, .07, M).material });
+        for (let k = 0; k < 5; k++) { const n = reelQ.pos.length / 3; for (const [u, v] of [[0, 1], [1, 1], [0, 0], [1, 0]]) { reelQ.pos.push(X + (k - 2) * .5 + (u - .5) * .48, ry + (v - .5) * 1.62, Z + .97); reelQ.uv.push(0, 0) } reelQ.idx.push(n, n + 2, n + 1, n + 2, n + 3, n + 1);
+          const r = { kind: 'v', n, x: [col0, col0 + 68], p: Math.floor(rnd(0, NS)), blur: false }; reelParts.push(r); S.reels.push(r) }
+        S.leds = addGlow(box, at(-1.5, -.75 + up / 2, 1.0, .07, up - .3, .07), C(hi)); S.leds2 = addGlow(box, at(1.5, -.75 + up / 2, 1.0, .07, up - .3, .07), C(hi));
         const [tc, tg] = cv(320, 180); tg.fillStyle = cb; rr(tg, 10, 30, 300, 140, 70); tg.fill(); tg.lineWidth = 10; tg.strokeStyle = hi; tg.stroke(); logo(tg, G.name, 160, 100, 260, 56, F, hi, ca);
-        const tm = B(T(tc), { transparent: true, alphaTest: .4 }); mesh(plane, tm, 0, top + .95, .5, 3.4, 1.9, 1, M); S.topper = tm; mesh(box, lac, 0, top + .5, .2, 2.6, 1.0, .5, M);
+        quad(at(0, top + .95, .5, 3.4, 1.9), pic(tc)); solid('lac', box, at(0, top + .5, .2, 2.6, 1.0, .5));
       } else {
-        // reel glass: logo above, a window cut out for the reels, pay table below
         const [c, g] = cv(256, 320), gr = g.createLinearGradient(0, 0, 0, 320); gr.addColorStop(0, ca); gr.addColorStop(1, cb); g.fillStyle = gr; g.fillRect(0, 0, 256, 320);
         g.globalAlpha = .18; for (let k = 0; k < 14; k++) { g.fillStyle = k % 2 ? '#fff' : hi; g.beginPath(); g.moveTo(128, 150); g.arc(128, 150, 400, k * Math.PI / 7, (k + .5) * Math.PI / 7); g.fill() } g.globalAlpha = 1;
         logo(g, G.name, 128, 52, 236, 40, F, hi, ca);
         rr(g, 22, 104, 212, 120, 10); g.lineWidth = 12; g.strokeStyle = '#e8e8f0'; g.stroke(); g.save(); g.globalCompositeOperation = 'destination-out'; rr(g, 26, 108, 204, 112, 6); g.fill(); g.restore();
-        g.fillStyle = 'rgba(0,0,0,.5)'; rr(g, 20, 240, 216, 66, 8); g.fill(); g.font = `15px ${F.logo}`; g.fillStyle = '#fff'; g.textAlign = 'left'; g.textBaseline = 'middle'; [[G.syms[0], '1000'], [G.syms[1], '250'], ['cherry', '10']].forEach(([k, p], r) => { for (let q = 0; q < 3; q++) drawSym(g, k, 40 + q * 26, 254 + r * 20, 17, F); g.font = `15px ${F.logo}`; g.fillStyle = hi; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(p, 150, 255 + r * 20) });
-        const H = up - .3, glass = mesh(plane, B(T(c), { transparent: true, alphaTest: .5 }), 0, -.7 + H / 2, 1.2, 2.9, H, 1, M); /* glass stands proud of the cabinet; the drums bulge out between */ S.screen = glass.material;
+        g.fillStyle = 'rgba(0,0,0,.5)'; rr(g, 20, 240, 216, 66, 8); g.fill(); [[G.syms[0], '1000'], [G.syms[1], '250'], ['cherry', '10']].forEach(([k, p], r) => { for (let q = 0; q < 3; q++) drawSym(g, k, 40 + q * 26, 254 + r * 20, 17, F); g.font = `15px ${F.logo}`; g.fillStyle = hi; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(p, 150, 255 + r * 20) });
+        const H = up - .3; S.screen = quad(at(0, -.7 + H / 2, 1.2, 2.9, H), pic(c)); /* glass stands proud of the cabinet; the drums bulge out between */
         const wy = -.7 + H / 2 + (160 - 164) / 320 * H;
-        const [sc, sg] = cv(512, 98); sg.fillStyle = '#fbf6ea'; sg.fillRect(0, 0, 512, 98); G.syms.forEach((k, j) => { sg.save(); sg.translate((j + .5) * 51.2, 49); sg.rotate(Math.PI / 2); drawSym(sg, k, 0, 0, 42, F); sg.restore() });
-        const [bc, bg] = cv(512, 98); bg.fillStyle = '#fbf6ea'; bg.fillRect(0, 0, 512, 98); for (let r = -3; r <= 3; r++) { bg.globalAlpha = .2; bg.drawImage(sc, r * 8, 0); bg.drawImage(sc, r * 8 + (r < 0 ? 512 : -512), 0) }
-        const sharp = T(sc), blur = T(bc);
-        for (let k = 0; k < 3; k++) { const ms = B(sharp), mb = B(blur), m = mesh(reelGeo, ms, (k - 1) * .74, wy, .55, 1, 1, 1, M); const p = Math.floor(rnd(0, NS)); S.reels.push({ m, ms, mb, p, set(v) { this.p = v; m.rotation.x = (v + C0) / NS * Math.PI * 2 } }); S.reels[k].set(p) }
+        // drums: a doubled strip (sharp row, blurred row) so scrolling never has to wrap
+        const y0 = strips.drum++ * 200, x0 = 1024;
+        { const [one, og] = cv(512, 98); og.fillStyle = '#fbf6ea'; og.fillRect(0, 0, 512, 98); G.syms.forEach((k, j) => { og.save(); og.translate((j + .5) * 51.2, 49); og.rotate(Math.PI / 2); drawSym(og, k, 0, 0, 42, F); og.restore() });
+          sgx.drawImage(one, x0, y0); sgx.drawImage(one, x0 + 512, y0); sgx.save(); sgx.beginPath(); sgx.rect(x0, y0 + 100, 1024, 98); sgx.clip(); sgx.fillStyle = '#fbf6ea'; sgx.fillRect(x0, y0 + 100, 1024, 98); for (let r = -8; r <= 8; r++) { sgx.globalAlpha = .1; for (const d of [0, 512, 1024, -512]) sgx.drawImage(one, x0 + d + r * 3.5, y0 + 100) } sgx.restore() }
+        const dg = new THREE.CylinderGeometry(.6, .6, .72, 40, 1, true).rotateZ(Math.PI / 2).toNonIndexed();
+        for (let k = 0; k < 3; k++) { const g2 = dg.clone().applyMatrix4(mat4(X + (k - 1) * .74, wy, Z + .55)), n = reelQ.pos.length / 3, P = g2.attributes.position.array, U = g2.attributes.uv.array; reelQ.pos.push(...P); const base = Array.from(U); for (let q = 0; q < U.length; q++) reelQ.uv.push(0); for (let q = 0; q < P.length / 3; q++) reelQ.idx.push(n + q);
+          const r = { kind: 'd', n, count: P.length / 3, base, y0, p: Math.floor(rnd(0, NS)), blur: false }; reelParts.push(r); S.reels.push(r); g2.dispose() }
+        dg.dispose();
         if (G.kind === 'reel') {
-          // lit marquee on top, a two-tone candle, and the lever
-          const sign = [0, 1].map(on => { const [tc, tg] = cv(320, 150); const g2 = tg.createLinearGradient(0, 0, 0, 150); g2.addColorStop(0, shade(ca, .15)); g2.addColorStop(1, cb); tg.fillStyle = g2; tg.fillRect(0, 0, 320, 150); logo(tg, G.name, 160, 75, 270, 50, F, hi, ca); bulbs(tg, 10, 10, 300, 130, 30, on, hi); return T(tc) });
-          const sm = B(sign[0]); mesh(box, [lac, lac, lac, lac, sm, lac], 0, top + .75, .1, 3.2, 1.5, 1.7, M); S.bulbs = sign; S.sign = sm;
-          S.candle = [B(null, { color: new THREE.Color(hi) }), B(null, { color: new THREE.Color(ca) })]; mesh(cyl, S.candle[0], 0, top + 1.75, 0, .2, .5, .2, M); mesh(cyl, S.candle[1], 0, top + 2.2, 0, .2, .4, .2, M); mesh(cyl, chrome, 0, top + 1.52, 0, .26, .06, .26, M);
-          mesh(cyl, chrome, 1.72, .7, .3, .18, .5, .18, M).rotation.z = Math.PI / 2; const lv = mesh(cyl, chrome, 1.86, 1.35, .3, .06, 1.3, .06, M); lv.rotation.z = -.08; mesh(ball, B(null, { color: new THREE.Color('#e01a2a'), toneMapped: true }), 1.92, 2.02, .3, .17, .17, .17, M); S.lever = lv;
+          const sign = [0, 1].map(on => { const [tc, tg] = cv(320, 150); const g2 = tg.createLinearGradient(0, 0, 0, 150); g2.addColorStop(0, shade(ca, .15)); g2.addColorStop(1, cb); tg.fillStyle = g2; tg.fillRect(0, 0, 320, 150); logo(tg, G.name, 160, 75, 270, 50, F, hi, ca); bulbs(tg, 10, 10, 300, 130, 30, on, hi); return pic(tc) });
+          solid('lac', box, at(0, top + .75, .1, 3.2, 1.5, 1.7)); S.sign = quad(at(0, top + .75, .955, 3.2, 1.5), sign[0]); S.bulbs = sign;
+          S.candle = addGlow(cyl, at(0, top + 1.75, 0, .2, .5, .2), C(hi)); addGlow(cyl, at(0, top + 2.2, 0, .2, .4, .2), C(ca)); solid('chrome', cyl, at(0, top + 1.52, 0, .26, .06, .26));
+          solid('chrome', cyl, at(1.72, .7, .3, .18, .5, .18, 0, 0, Math.PI / 2));
+          const lg = [cyl.toNonIndexed().applyMatrix4(mat4(0, .65, 0, .06, 1.3, .06)), ball.toNonIndexed().applyMatrix4(mat4(.06, 1.32, 0, .17, .17, .17))]; lg.forEach((g2, q) => { const n = g2.attributes.position.count, a = new Float32Array(n * 3); for (let v = 0; v < n; v++) a.set(q ? [.88, .1, .16] : [.85, .85, .88], v * 3); g2.setAttribute('color', new THREE.BufferAttribute(a, 3)) });
+          const lv = { geo: merge(lg), m: mat4(X + 1.86, .7, Z + .3, 1, 1, 1, 0, 0, -.08) }; lg.forEach(g2 => g2.dispose()); levers.push(lv); S.lever = lv;
         } else {
-          // the wheel: wedges of prizes in a ring of bulbs, a pointer at the top
           const [wc, wg] = cv(320, 320), N = 12; for (let k = 0; k < N; k++) { wg.fillStyle = k % 2 ? ca : (k % 4 ? hi : '#fff'); wg.beginPath(); wg.moveTo(160, 160); wg.arc(160, 160, 150, k / N * Math.PI * 2, (k + 1) / N * Math.PI * 2); wg.fill(); wg.save(); wg.translate(160, 160); wg.rotate((k + .5) / N * Math.PI * 2); wg.font = `22px ${F.logo}`; wg.fillStyle = k % 2 ? '#fff' : '#1a0a20'; wg.textAlign = 'right'; wg.textBaseline = 'middle'; wg.fillText(k === 0 ? 'JACKPOT' : [, 25, 50, 100, 20, 250, 30, 500, 40, 75, 1000, 60][k], 140, 0); wg.restore() }
           wg.lineWidth = 6; wg.strokeStyle = '#e8e8f0'; wg.beginPath(); wg.arc(160, 160, 150, 0, 7); wg.stroke(); SYM.star(wg, 160, 160, 60);
-          const wheel = mesh(G3(new THREE.CircleGeometry(1.45, 48)), B(T(wc)), 0, top + 1.7, .62, 1, 1, 1, M); S.wheel = wheel; S.wa = rnd(0, 6);
-          const ring = [0, 1].map(on => { const [rc, rg] = cv(256, 256); rg.fillStyle = cb; rg.beginPath(); rg.arc(128, 128, 126, 0, 7); rg.arc(128, 128, 104, 0, 7, true); rg.fill(); for (let k = 0; k < 24; k++) { const a = k / 24 * Math.PI * 2, x = 128 + Math.cos(a) * 115, y = 128 + Math.sin(a) * 115, lit = (k + on) % 2 === 0; if (lit) { const gr = rg.createRadialGradient(x, y, 0, x, y, 12); gr.addColorStop(0, '#fff'); gr.addColorStop(.35, hi); gr.addColorStop(1, 'rgba(0,0,0,0)'); rg.fillStyle = gr; rg.beginPath(); rg.arc(x, y, 12, 0, 7); rg.fill() } else { rg.fillStyle = '#3a2a20'; rg.beginPath(); rg.arc(x, y, 4, 0, 7); rg.fill() } } return T(rc) });
-          const rm = B(ring[0], { transparent: true, alphaTest: .3 }); mesh(plane, rm, 0, top + 1.7, .6, 3.5, 3.5, 1, M); S.bulbs = ring; S.sign = rm; mesh(box, lac, 0, top + .5, .2, 1.4, 1.2, .6, M);
-          const [pc, pg] = cv(64, 64); pg.fillStyle = '#e8e8f0'; pg.beginPath(); pg.moveTo(32, 60); pg.lineTo(10, 6); pg.lineTo(54, 6); pg.fill(); mesh(plane, B(T(pc), { transparent: true, alphaTest: .5 }), 0, top + 3.3, .66, .5, .5, 1, M);
+          const wl = { it: pic(wc), pos: [X, top + 1.7, Z + .62] }; wheels.push(wl); S.wheel = wl; S.wa = rnd(0, 6);
+          const ring = [0, 1].map(on => { const [rc, rg] = cv(256, 256); rg.fillStyle = cb; rg.beginPath(); rg.arc(128, 128, 126, 0, 7); rg.arc(128, 128, 104, 0, 7, true); rg.fill(); for (let k = 0; k < 24; k++) { const a = k / 24 * Math.PI * 2, x = 128 + Math.cos(a) * 115, y = 128 + Math.sin(a) * 115, lit = (k + on) % 2 === 0; if (lit) { const gr = rg.createRadialGradient(x, y, 0, x, y, 12); gr.addColorStop(0, '#fff'); gr.addColorStop(.35, hi); gr.addColorStop(1, 'rgba(0,0,0,0)'); rg.fillStyle = gr; rg.beginPath(); rg.arc(x, y, 12, 0, 7); rg.fill() } else { rg.fillStyle = '#3a2a20'; rg.beginPath(); rg.arc(x, y, 4, 0, 7); rg.fill() } } return pic(rc) });
+          S.sign = quad(at(0, top + 1.7, .6, 3.5, 3.5), ring[0]); S.bulbs = ring; solid('lac', box, at(0, top + .5, .2, 1.4, 1.2, .6));
+          quad(at(0, top + 3.3, .66, .5, .5), pointerPic);
         }
       }
       live.push(S);
     });
+    function merge(list) { // non-indexed geometries with the same attributes into one
+      const g = new THREE.BufferGeometry(); for (const name of Object.keys(list[0].attributes)) { const sz = list[0].attributes[name].itemSize, tot = list.reduce((a, b) => a + b.attributes[name].array.length, 0), arr = new Float32Array(tot); let o = 0; for (const s of list) { arr.set(s.attributes[name].array, o); o += s.attributes[name].array.length } g.setAttribute(name, new THREE.BufferAttribute(arr, sz)) } return g;
+    }
+    // pack the pictures: tallest first, in shelves
+    const AW = 2048; let ax = 0, ay = 0, rowH = 0; items.sort((a, b) => b.c.height - a.c.height);
+    for (const it of items) { if (ax + it.c.width > AW) { ax = 0; ay += rowH + 6; rowH = 0 } it.x = ax; it.y = ay; ax += it.c.width + 6; rowH = Math.max(rowH, it.c.height) }
+    const AH = 1 << Math.ceil(Math.log2(ay + rowH)), [A, ag] = cv(AW, AH); for (const it of items) { ag.drawImage(it.c, it.x, it.y); it.c = { width: it.c.width, height: it.c.height } } // keep only the sizes
+    const T = (c, max) => { if (retro) { const [s, g] = cv(c.width / 3 | 0, c.height / 3 | 0); g.drawImage(c, 0, 0, s.width, s.height); c = s } const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; if (retro) { t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false } else t.anisotropy = max; made.push(t); return t };
+    const atlas = T(A, o.aniso || 4), stripT = T(SC, o.aniso || 4);
+    const rect = it => [it.x / AW, (it.x + it.c.width) / AW, 1 - it.y / AH, 1 - (it.y + it.c.height) / AH];
+    const setQuad = (q, it) => { q.it = it; const [u0, u1, v1, v0] = rect(it), a = q.n * 2; aUV.set([u0, v1, u1, v1, u0, v0, u1, v0], a) };
+    // the atlas mesh
+    const ag2 = new THREE.BufferGeometry(); ag2.setAttribute('position', new THREE.Float32BufferAttribute(Q.pos, 3)); const aUV = new Float32Array(Q.uv.length), aCol = new Float32Array(Q.col); ag2.setAttribute('uv', new THREE.BufferAttribute(aUV, 2)); ag2.setAttribute('color', new THREE.BufferAttribute(aCol, 3)); ag2.setIndex(Q.idx); quads.forEach(q => setQuad(q, q.it));
+    const am = new THREE.MeshBasicMaterial({ map: atlas, vertexColors: true, alphaTest: .4, fog: false, toneMapped: false }); made.push(am, ag2);
+    const group = new THREE.Group(); group.add(new THREE.Mesh(ag2, am));
+    // wheels: discs on the atlas, turned as meshes
+    const wm = new THREE.MeshBasicMaterial({ map: atlas, fog: false, toneMapped: false }); made.push(wm);
+    for (const w of wheels) { const g = new THREE.CircleGeometry(1.45, 48), uv = g.attributes.uv, [u0, u1, v1, v0] = rect(w.it); for (let k = 0; k < uv.count; k++) uv.setXY(k, u0 + uv.getX(k) * (u1 - u0), v0 + uv.getY(k) * (v1 - v0)); const m = new THREE.Mesh(g, wm); m.position.set(...w.pos); group.add(m); w.mesh = m; made.push(g) }
+    // reels mesh
+    const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(reelQ.pos, 3)); const rUV = new Float32Array(reelQ.uv.length); rg.setAttribute('uv', new THREE.BufferAttribute(rUV, 2)); rg.setIndex(reelQ.idx); rg.computeVertexNormals();
+    const rm = new THREE.MeshBasicMaterial({ map: stripT, alphaTest: .05, fog: false, toneMapped: false }); made.push(rg, rm); group.add(new THREE.Mesh(rg, rm));
+    const setReel = (r, p) => { r.p = p; const q = ((p % NS) + NS) % NS;
+      if (r.kind === 'v') { const x0 = r.x[r.blur ? 1 : 0], u0 = x0 / SW, u1 = (x0 + 64) / SW, top = (NS - q) * 64, v1 = 1 - top / SH, v0 = 1 - (top + 192) / SH; rUV.set([u0, v1, u1, v1, u0, v0, u1, v0], r.n * 2) }
+      else { const off = ((q + C0) / NS) % 1, y = r.y0 + (r.blur ? 100 : 0), v1 = 1 - y / SH, v0 = 1 - (y + 98) / SH; for (let k = 0; k < r.count; k++) { const bu = r.base[k * 2], bv = r.base[k * 2 + 1]; rUV[(r.n + k) * 2] = (1024 + (bu + off) * 512) / SW; rUV[(r.n + k) * 2 + 1] = v0 + bv * (v1 - v0) } } };
+    reelParts.forEach(r => setReel(r, r.p));
+    // solid parts
+    const lac = new THREE.MeshStandardMaterial({ color: retro ? '#0c0814' : '#160d12', roughness: .35, metalness: .3 }), chrome = new THREE.MeshStandardMaterial({ color: '#d8d8e0', metalness: 1, roughness: .18 }),
+      trim = retro ? new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }) : new THREE.MeshStandardMaterial({ vertexColors: true, metalness: .6, roughness: .3 }), lev = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: .5, roughness: .3 });
+    made.push(lac, chrome, trim, lev); const MS = { lac, chrome, trim };
+    for (const [k, list] of Object.entries(bins)) { const g = merge(list); list.forEach(x => x.dispose()); made.push(g); group.add(new THREE.Mesh(g, MS[k])) }
+    for (const l of levers) { const m = new THREE.Mesh(l.geo, lev); m.applyMatrix4(l.m); l.mesh = m; group.add(m); made.push(l.geo) }
+    // candles and LED strips
+    const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(glow.pos, 3)); const gCol = new Float32Array(glow.col); gg.setAttribute('color', new THREE.BufferAttribute(gCol, 3));
+    const gm = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, toneMapped: false }); made.push(gg, gm); group.add(new THREE.Mesh(gg, gm));
+    const tint = (part, k) => { for (let i = 0; i < part.n; i++) gCol.set([part.col[0] * k, part.col[1] * k, part.col[2] * k], (part.a + i) * 3) };
+    const bright = (q, k) => aCol.fill(k, q.n * 3, q.n * 3 + 12);
     // ---------- motion ----------
     const easeBack = u => { const c = 1.6; return 1 + (c + 1) * (u - 1) ** 3 + c * (u - 1) ** 2 };
     function spin(S, now, big) {
-      const dur = rnd(1300, 2100); S.spinT = now; S.reels.forEach((r, k) => { r.v = rnd(.011, .015); r.p0 = r.p; r.stop = now + dur + k * (S.kind === 'video' ? 160 : 260); r.done = false; r.m.material = r.mb });
+      const dur = rnd(1300, 2100); S.spinT = now; S.reels.forEach((r, k) => { r.v = rnd(.011, .015); r.p0 = r.p; r.stop = now + dur + k * (S.kind === 'video' ? 160 : 260); r.done = false; r.blur = true });
       if (S.lever) S.pull = now; S.big = big; S.next = Infinity;
     }
     let lastPhase = -1;
     function tick(now) {
-      let fast = 0; const ph = Math.floor(now / 380);
+      let fast = 0, uvA = false, uvR = false, colA = false, colG = false; const ph = Math.floor(now / 380);
       for (const S of live) {
         if (now > S.next) spin(S, now, false);
         if (S.spinT) { let all = true; for (const r of S.reels) { if (r.done) continue; all = false;
-            if (now < r.stop) r.set(r.p0 + (now - S.spinT) * r.v);
-            else { if (r.land === undefined) { r.from = r.p0 + (r.stop - S.spinT) * r.v; r.land = Math.ceil(r.from) + 1; r.m.material = r.ms } const u = Math.min(1, (now - r.stop) / 240); r.set(r.from + (r.land - r.from) * easeBack(u)); if (u >= 1) { r.set(r.land % NS); r.land = undefined; r.done = true } } }
-          if (all) { S.spinT = 0; S.next = now + rnd(5000, 22000); if (S.big || Math.random() < .22) S.win = now + (S.big ? 6000 : 2400) } fast = 2 }
-        if (S.pull) { const u = (now - S.pull) / 500; S.lever.rotation.x = u < 1 ? Math.sin(u * Math.PI) * .9 : 0; if (u >= 1) S.pull = 0 }
-        const winning = now < S.win; if (winning) fast = 2;
-        if (S.wheel) { const v = S.spinT || winning ? .012 * (winning ? Math.max(0, (S.win - now) / 6000) : 1) : 0; if (v) { S.wa += v * 16; S.wheel.rotation.z = S.wa } }
-        const bp = winning ? Math.floor(now / 110) : ph + (S.ph | 0); if (S.bulbs.length) { const t = S.bulbs[bp % 2]; if (S.sign.map !== t) { S.sign.map = t; S.sign.needsUpdate = true } }
-        if (S.candle) S.candle[0].color.setScalar(1).multiply(new THREE.Color(S.G.c[2])).multiplyScalar(winning && bp % 2 ? .25 : 1);
-        if (S.leds) { const k = winning ? (bp % 2 ? 1 : .2) : .55 + .45 * Math.sin(now / 600 + S.ph); S.leds.forEach(m => m.color.set(S.G.c[2]).multiplyScalar(k)) }
-        if (S.screen) S.screen.color.setScalar(winning ? .8 + .2 * Math.sin(now / 70) : 1);
+            if (now < r.stop) setReel(r, r.p0 + (now - S.spinT) * r.v);
+            else { if (r.land === undefined) { r.from = r.p0 + (r.stop - S.spinT) * r.v; r.land = Math.ceil(r.from) + 1; r.blur = false } const u = Math.min(1, (now - r.stop) / 240); setReel(r, r.from + (r.land - r.from) * easeBack(u)); if (u >= 1) { setReel(r, r.land % NS); r.land = undefined; r.done = true } } }
+          uvR = true; if (all) { S.spinT = 0; S.next = now + rnd(5000, 22000); if (S.big || Math.random() < .22) S.win = now + (S.big ? 6000 : 2400) } fast = 2 }
+        if (S.pull) { const u = (now - S.pull) / 500; S.lever.mesh.rotation.x = u < 1 ? Math.sin(u * Math.PI) * .9 : 0; if (u >= 1) S.pull = 0 }
+        const winning = now < S.win, wasWin = S.wasWin; S.wasWin = winning; if (winning) fast = 2;
+        if (S.wheel && (S.spinT || winning)) { S.wa += .19 * (winning ? Math.max(0, (S.win - now) / 6000) : 1); S.wheel.mesh.rotation.z = S.wa }
+        const bp = winning ? Math.floor(now / 110) : ph + S.ph;
+        if (S.bulbs) { const it = S.bulbs[bp % 2]; if (S.sign.it !== it) { setQuad(S.sign, it); uvA = true } }
+        if (S.candle && (winning || wasWin)) { tint(S.candle, winning && bp % 2 ? .25 : 1); colG = true }
+        if (S.leds) { const k = winning ? (bp % 2 ? 1 : .2) : .55 + .45 * Math.sin(now / 600 + S.ph); tint(S.leds, k); tint(S.leds2, k); colG = true }
+        if (winning || wasWin) { bright(S.screen, winning ? .8 + .2 * Math.sin(now / 70) : 1); colA = true }
       }
+      if (uvA) ag2.attributes.uv.needsUpdate = true; if (colA) ag2.attributes.color.needsUpdate = true; if (uvR) rg.attributes.uv.needsUpdate = true; if (colG) gg.attributes.color.needsUpdate = true;
       const changed = ph !== lastPhase; lastPhase = ph; return fast || (changed ? 1 : 0);
     }
     function jackpot() { const free = live.filter(S => !S.spinT); if (free.length) spin(free[Math.random() * free.length | 0], performance.now(), true) }
-    function dispose() { group.parent && group.parent.remove(group); made.forEach(m => m.dispose && m.dispose()); geo.forEach(g => g.dispose()) }
-    return { group, tick, jackpot, dispose };
+    function dispose() { group.parent && group.parent.remove(group); made.forEach(m => m.dispose && m.dispose()) }
+    return { group, tick, jackpot, dispose, textures: [atlas, stripT] };
   }
   return { build, GAMES };
 })();

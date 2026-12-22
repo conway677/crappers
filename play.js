@@ -136,7 +136,7 @@ const PLAY = (() => {
   }
   // Casino ambience (optional, off by default): a real slot-floor recording on one seamless 75 s loop at a steady low
   // level, nothing added on top. tools/casino_amb.py builds casino-amb.mp3.
-  const AMB = { bed: [0, 74.717] }, AMBV = [0, .022, .042];
+  const AMB = { bed: [0, 74.717] }, AMBV = [0, .011, .042];
   let amb = null, ambNext = 0, ambForce = null;
   function ambTick() {
     const lvl = +look2.amb || 0, want = lvl && sound && !document.hidden && document.body.dataset.tab === 'play';
@@ -227,11 +227,11 @@ const PLAY = (() => {
     for (const p of PIP[n]) { g.beginPath(); g.arc(x + z * (.24 + .26 * (p % 3)), y + z * (.24 + .26 * (p / 3 | 0)), z * .095, 0, 7); g.fill() }
   }
   const X0 = 94, X1 = 988, XD = 214, YR = [20, 286, 494, 716, 826, 960], CW = (X1 - XD) / 6, BX = i => XD + CW * i, MID = i => BX(i) + CW / 2;
-  const glowOf = c => { if (typeof c !== 'string' || c[0] !== '#' || c.length < 7) return 'rgba(255,255,255,.5)'; const n = parseInt(c.slice(1, 7), 16); return `rgba(${n >> 16},${n >> 8 & 255},${n & 255},.5)` }; // the glow at half strength
+  const glowOf = c => { if (typeof c !== 'string' || c[0] !== '#' || c.length < 7) return 'rgba(255,255,255,.32)'; const n = parseInt(c.slice(1, 7), 16); return `rgba(${n >> 16},${n >> 8 & 255},${n & 255},.32)` }; // the glow at about a third
   function neon(g, blur = 14) { // retro: each line and letter on the felt glows in its own colour, like neon tubing
     for (const k of ['fillText', 'strokeText', 'stroke']) { const f = g[k].bind(g); g[k] = (...a) => { const col = k === 'fillText' ? g.fillStyle : g.strokeStyle; g.save(); g.shadowColor = glowOf(col); g.shadowBlur = blur; f(...a); g.restore() } } }
   function layout() {
-    const K = 1.6, [c, g] = cv(1000 * K, 1080 * K); cloth(g, c.width, c.height); g.scale(K, K); if (retro()) neon(g); g.strokeStyle = TH.line; g.lineWidth = 5; g.lineJoin = g.lineCap = 'round';
+    const K = 2.2, [c, g] = cv(1000 * K, 1080 * K); cloth(g, c.width, c.height); g.scale(K, K); if (retro()) neon(g); g.strokeStyle = TH.line; g.lineWidth = 5; g.lineJoin = g.lineCap = 'round';
     const L = (...p) => { g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke() }, cx = (X0 + X1) / 2, my = i => (YR[i] + YR[i + 1]) / 2;
     const outer = () => { g.beginPath(); g.moveTo(12, YR[0]); g.lineTo(12, 860); g.arcTo(12, YR[5], 112, YR[5], 100); g.lineTo(X1, YR[5]); g.lineTo(X1, YR[0]); g.closePath() }, inside = () => { g.beginPath(); g.moveTo(X0, YR[0]); g.lineTo(X0, YR[4] - 46); g.arcTo(X0, YR[4], X0 + 46, YR[4], 46); g.lineTo(X1, YR[4]); g.lineTo(X1, YR[0]); g.closePath() };
     if (TH.box) { TH.bare ? inside() : outer(); g.fillStyle = TH.box; g.fill() }
@@ -247,7 +247,7 @@ const PLAY = (() => {
   }
   const CELL = [['h4', 0, 0, 2, 2, '7 to 1'], ['h6', 1, 0, 3, 3, '9 to 1'], ['h8', 2, 0, 4, 4, '9 to 1'], ['h10', 3, 0, 5, 5, '7 to 1'], ['p2', 0, 1, 1, 1, '30 to 1'], ['p3', 1, 1, 1, 2, '15 to 1'], ['p11', 2, 1, 5, 6, '15 to 1'], ['p12', 3, 1, 6, 6, '30 to 1']];
   function middle() {
-    const K = 1.6, [c, g] = cv(1000 * K, 540 * K); cloth(g, c.width, c.height); g.scale(K, K); if (retro()) neon(g); g.strokeStyle = TH.line; g.lineWidth = 5;
+    const K = 2.2, [c, g] = cv(1000 * K, 540 * K); cloth(g, c.width, c.height); g.scale(K, K); if (retro()) neon(g); g.strokeStyle = TH.line; g.lineWidth = 5;
     for (const [, x, y, a, b, p] of CELL) { const X = 20 + x * 240, Y = 14 + y * 136, D = y ? TH.horn : TH.hard; g.fillStyle = TH.cell[y]; g.fillRect(X, Y, 240, 136); g.strokeRect(X, Y, 240, 136); die2(g, a, X + 62, Y + 22, 54, D); die2(g, b, X + 124, Y + 22, 54, D); txt(g, p, X + 120, Y + 107, 36, TH.line, { num: 1 }) }
     [['SEVEN', '4 to 1', 20], ['ANY CRAPS', '7 to 1', 500]].forEach(([t, p, x]) => { g.fillStyle = TH.cell[0]; g.fillRect(x, 286, 480, 120); g.strokeRect(x, 286, 480, 120); txt(g, t, x + 240, 328, 50, TH.come, { sh: 3, edge: TH.edge, ew: 6 }); txt(g, p, x + 240, 380, 36, TH.line, { num: 1 }) });
     for (const [t, p, x, w, ns] of [['SMALL', '34 to 1', 20, 360, ATS.small[0]], ['ALL', '175 to 1', 380, 240, []], ['TALL', '34 to 1', 620, 360, ATS.tall[0]]]) { const m = x + w / 2; g.fillStyle = TH.ats; g.fillRect(x, 406, w, 124); g.strokeRect(x, 406, w, 124); ns.forEach((n, i) => txt(g, n, m - 124 + i * 62, 440, 46, GOLD, { num: 1 })); if (ns.length) { const a = wide(g, t, 34), b = wide(g, p, 32, 1), q = m - (a + b + 16) / 2; txt(g, t, q + a / 2, 500, 34, '#fff'); txt(g, p, q + a + 16 + b / 2, 500, 32, '#fff', { num: 1 }) } else { txt(g, t, m, 444, 48, GOLD); txt(g, p, m - 12, 500, 31, '#fff', { num: 1 }) } }
@@ -363,13 +363,13 @@ const PLAY = (() => {
   const carpet = () => { if (!floorM) return; if (floorM.map) floorM.map.dispose(); floorM.map = tex(floorCanvas(retro() ? 'retro' : look2.floor), 15, 15); floorM.needsUpdate = true };
   // Dice: [body, inside, glow, pips, frosted]
   const DICE = { retro: ['#ff2a55', '#b0103a', '#ff1a4a', '#ffffff'], ruby: ['#a3080d', '#6a0206', '#2a0002'], black: ['#141417', '#0a0a0c', '#000000', '#ffffff', 0, 1], sapphire: ['#1747c9', '#0c2a86', '#071a4a'], emerald: ['#0b8f4a', '#066133', '#03331b'], amber: ['#f08a00', '#9a4a00', '#4a2000'], violet: ['#7427b8', '#4a1580', '#250a42'], smoke: ['#26262c', '#101014', '#08080a'], ivory: ['#f4ead2', '#d8c9a4', '#2a2418', '#1b1512', 1], frost: ['#d9403a', '#a82a28', '#3a0c0c', '#ffffff', 1] };
-  function paintDice() { if (!dieM) return; const [a, b, e, p, f, solid] = (retro() ? DICE.retro : DICE[look2.dice]) || DICE.ruby, o = dieM.outer, n = dieM.inner; o.color.set(a).convertSRGBToLinear(); n.color.set(b).convertSRGBToLinear(); o.emissive.set(e).convertSRGBToLinear(); o.roughness = f ? .6 : .05; o.clearcoat = f ? .1 : solid ? .35 : look2.dice === 'ruby' ? .55 : 1; o.envMapIntensity = n.envMapIntensity = solid ? .16 : look2.dice === 'ruby' ? .28 : .42; o.opacity = solid || look2.dice === 'ivory' ? 1 : f ? .94 : look2.dice === 'smoke' ? .9 : look2.dice === 'ruby' ? .88 : .84; dieM.dot.color.set(p || '#fffdf8').convertSRGBToLinear(); dieM.dot.emissive.set(p ? '#000' : '#55504a'); if (p === '#ffffff') dieM.dot.emissive.set('#55504a'); const r8 = retro(); if (r8) { o.emissive.set('#ff1a4a').convertSRGBToLinear(); o.emissiveIntensity = .45; o.opacity = .92; dieM.dot.emissive.set('#ffffff') } else o.emissiveIntensity = 1;
+  function paintDice() { if (!dieM) return; const [a, b, e, p, f, solid] = (retro() ? DICE.retro : DICE[look2.dice]) || DICE.ruby, o = dieM.outer, n = dieM.inner; o.color.set(a).convertSRGBToLinear(); n.color.set(b).convertSRGBToLinear(); o.emissive.set(e).convertSRGBToLinear(); o.roughness = f ? .6 : .05; o.clearcoat = f ? .1 : solid ? .35 : look2.dice === 'ruby' ? .55 : 1; o.envMapIntensity = n.envMapIntensity = solid ? .16 : look2.dice === 'ruby' ? .28 : .42; o.opacity = solid || look2.dice === 'ivory' ? 1 : f ? .94 : look2.dice === 'smoke' ? .9 : look2.dice === 'ruby' ? .88 : .84; dieM.dot.color.set(p || '#fffdf8').convertSRGBToLinear(); dieM.dot.emissive.set(p ? '#000' : '#55504a'); if (p === '#ffffff') dieM.dot.emissive.set('#55504a'); const r8 = retro(); if (r8) { o.emissive.set('#ff1a4a').convertSRGBToLinear(); o.emissiveIntensity = .32; o.opacity = .92; dieM.dot.emissive.set('#ffffff') } else o.emissiveIntensity = 1;
     for (const D of dice) { const u = D.userData; if (u.pm) u.pm.geometry = r8 ? u.sq : u.rd; if (u.halo) u.halo.visible = r8 } /* retro: square pips and a neon halo */ for (const m of [o, n, dieM.dot]) m.needsUpdate = true }
 
   /* ---------- scene ---------- */
   let R, S, cam, ray, wall, floorM, floorMesh, dieM, felt = [], dice = [], chips, fly, marks, placard, puck, rack, cane, fit, pend = null, flying = 0, alive = false, tw = [], ready = false;
   const H = 13.5, Z0 = 2.7, DS = .84, HOME = [[-.46, 12.8], [.46, 12.8]];
-  const tex = (c, rx, ry) => { const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 8; if (rx) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry) } return t };
+  const tex = (c, rx, ry) => { const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = R ? R.capabilities.getMaxAnisotropy() : 8; if (rx) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry) } return t };
   const DIR = () => [new THREE.Vector3(1, 0, 0), new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, -1)], FV = [3, 4, 1, 6, 2, 5];
   const UP = v => new THREE.Quaternion().setFromUnitVectors(DIR()[FV.indexOf(v)], new THREE.Vector3(0, 1, 0));
   function rr(x, z, r) { const p = new THREE.Shape(); p.moveTo(-x + r, -z); p.lineTo(x - r, -z); p.absarc(x - r, -z + r, r, -Math.PI / 2, 0); p.lineTo(x, z - r); p.absarc(x - r, z - r, r, 0, Math.PI / 2); p.lineTo(-x + r, z); p.absarc(-x + r, z - r, r, Math.PI / 2, Math.PI); p.lineTo(-x, -z + r); p.absarc(-x + r, -z + r, r, Math.PI, Math.PI * 1.5); return p }
@@ -412,7 +412,7 @@ const PLAY = (() => {
       const pg2 = new THREE.BufferGeometry(); pg2.setAttribute('position', new THREE.Float32BufferAttribute(pv, 3)); pg2.setAttribute('normal', new THREE.Float32BufferAttribute(pn, 3)); const pm = new THREE.Mesh(pg2, dot); pm.renderOrder = 2; D.add(pm); S.add(D); dice.push(D)
       { const sv = [], sn = []; DIR().forEach((d, f) => { zq.setFromUnitVectors(new THREE.Vector3(0, 0, 1), d); for (const n of PIP[FV[f]]) { const cx = (n % 3 - 1) * .225, cy = ((n / 3 | 0) - 1) * .225, e = .072; for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) { a0.set(cx + u * e, cy + v * e, h + .002).applyQuaternion(zq); sv.push(a0.x, a0.y, a0.z); sn.push(d.x, d.y, d.z) } } }); // square pips for retro
         const sq = new THREE.BufferGeometry(); sq.setAttribute('position', new THREE.Float32BufferAttribute(sv, 3)); sq.setAttribute('normal', new THREE.Float32BufferAttribute(sn, 3));
-        const [hc, hg] = cv(128, 128), gr = hg.createRadialGradient(64, 64, 8, 64, 64, 64); gr.addColorStop(0, 'rgba(255,40,90,.42)'); gr.addColorStop(.45, 'rgba(255,30,80,.15)'); gr.addColorStop(1, 'rgba(255,30,80,0)'); hg.fillStyle = gr; hg.fillRect(0, 0, 128, 128);
+        const [hc, hg] = cv(128, 128), gr = hg.createRadialGradient(64, 64, 8, 64, 64, 64); gr.addColorStop(0, 'rgba(255,40,90,.3)'); gr.addColorStop(.45, 'rgba(255,30,80,.1)'); gr.addColorStop(1, 'rgba(255,30,80,0)'); hg.fillStyle = gr; hg.fillRect(0, 0, 128, 128);
         const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(hc), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })); halo.scale.set(DS * 2.6, DS * 2.6, 1); halo.renderOrder = 4; halo.visible = false; D.add(halo);
         D.userData = { pm, rd: pg2, sq, halo } }
     }
@@ -442,15 +442,15 @@ const PLAY = (() => {
   }
   function homeDice() { dice.forEach((d, i) => { d.position.set(HOME[i][0], DS / 2, HOME[i][1]); d.quaternion.copy(UP((posed || vals)[i])); d.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), i ? -.2 : .25)) }) }
   // Full screen sharpness while the table is still; fewer pixels while things move, fewer again if the phone can't keep up
-  let quick = 3, moving = false; try { quick = +localStorage.getItem('craps-q2') || 3 } catch (e) { }
+  let quick = 3, moving = false; try { quick = +localStorage.getItem('craps-q3') || 3 } catch (e) { }
   const ratio = () => (() => { const top = devicePixelRatio || 1; return look2.gfx === 'sharp' ? Math.min(top, 3) : look2.gfx === 'smooth' ? Math.min(top, moving ? 1.25 : 2) : Math.min(top, moving ? quick : 3) })();
   function motion(on) { if (moving === on || !ready) return; moving = on; const k = ratio(); if (Math.abs(R.getPixelRatio() - k) > .01) { R.setPixelRatio(k); draw() } }
-  function pace(L) { if (look2.gfx !== 'auto' || L.length < 30 || quick <= 1.5) return; const late = L.slice(4).filter(d => d > 21).length / (L.length - 4); if (late > .3) { quick -= late > .6 ? .5 : .25; try { localStorage.setItem('craps-q2', quick) } catch (e) { } } }
+  function pace(L) { if (look2.gfx !== 'auto' || L.length < 30 || quick <= 1.5) return; const late = L.slice(4).filter(d => d > 21).length / (L.length - 4); if (late > .3) { quick -= late > .6 ? .5 : .25; try { localStorage.setItem('craps-q3', quick) } catch (e) { } } }
   const slots = []; let slotKit = null, slotFast = 0; // the machines across the room (slots.js): from straight above you'd only see their lids
   function buildSlots() {
     if (slotKit) slotKit.dispose(); if (!window.SLOTS) return;
-    slotKit = SLOTS.build(THREE, { retro: retro(), logo: retro() ? 'PixC,monospace' : "'Alfa Slab One',Georgia,serif", text: retro() ? 'PixC,monospace' : 'Barlow,Arial,sans-serif' });
-    S.add(slotKit.group); slots.length = 0; slots.push(slotKit.group); slotKit.group.visible = look2.cam !== 'whole';
+    slotKit = SLOTS.build(THREE, { aniso: R.capabilities.getMaxAnisotropy(), retro: retro(), logo: retro() ? 'PixC,monospace' : "'Alfa Slab One',Georgia,serif", text: retro() ? 'PixC,monospace' : 'Barlow,Arial,sans-serif' });
+    S.add(slotKit.group); slots.length = 0; slots.push(slotKit.group); slotKit.group.visible = look2.cam !== 'whole'; slotKit.textures.forEach(t => R.initTexture(t)); try { R.compile(S, cam) } catch (e) { } // upload now, not mid-throw
   }
   // Keep the machines' lights chasing while they're on screen: a few frames a second, smooth while a reel spins.
   // It stops two minutes after your last touch, and whenever the dice are moving (the game draws every frame then anyway).
