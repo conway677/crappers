@@ -55,7 +55,7 @@ function settlePlay(s, a, b) {
 
 const PLAY = (() => {
   const $ = i => document.getElementById(i), fmt = x => '$' + Math.abs(x).toLocaleString('en-US', { minimumFractionDigits: x % 1 ? 2 : 0, maximumFractionDigits: 2 });
-  let DEN = [], look2 = { chips: 'match', dice: 'ruby', floor: 'damask', sfx: 'mine', cam: 'follow', gfx: 'auto' };
+  let DEN = [], look2 = { chips: 'match', dice: 'ruby', floor: 'damask', sfx: 'mine', cam: 'follow', gfx: 'auto', amb: '0' };
   const WORD = { 4: 'four', 5: 'five', 6: 'six', 8: 'eight', 9: 'nine', 10: 'ten' };
   let s = freshPlay(2500, 10), chip = 10, hist = [], undo = [], mem = null, sound = true, voice = 'f1', speed = 1, call = 'Put a chip on the pass line, then throw', busy = false, vals = [4, 3];
   const KEY = 'three-point-craps-play-1', dump = () => ({ s, chip, hist, mem, sound, voice, speed, theme, look2, st, past, call, vals });
@@ -120,11 +120,11 @@ const PLAY = (() => {
   function cheer(len) { if (!sound) return; try { const c = ctx(), n = c.sampleRate * len | 0, b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; for (const [f, v] of [[700, .10], [1300, .09], [2400, .045]]) { const s = c.createBufferSource(), p = c.createBiquadFilter(), g = c.createGain(), t = c.currentTime + .05; s.buffer = b; p.type = 'bandpass'; p.frequency.setValueAtTime(f * .8, t); p.frequency.linearRampToValueAtTime(f * 1.2, t + len * .35); p.frequency.linearRampToValueAtTime(f * .8, t + len); p.Q.value = 1.6; g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(v, t + len * .2); g.gain.linearRampToValueAtTime(.0001, t + len); s.connect(p).connect(g).connect(c.destination); s.start(t) } for (let i = 0; i < 60 * len; i++) tick(.1 + Math.random() * (len - .3), .05 + Math.random() * .1, 1100 + Math.random() * 900) } catch (e) { } }
   async function winFx(big) { // an angelic "ahh"
     confetti(big ? 150 : 45); if (!sound) return; if (big) for (const a of [.15, .45, .8]) real('stack', a, .26); if (big) cheer(2.4);
-    const b = await getReel(big ? 'bigwin' : 'win').catch(() => null); if (!b || !sound) return; const x = ac.createBufferSource(), g = ac.createGain(); x.buffer = b; g.gain.value = big ? .55 : .42; x.connect(g).connect(ac.destination); x.start()
+    const b = await getReel((retro() ? 'retro-' : '') + (big ? 'bigwin' : 'win')).catch(() => null); if (!b || !sound) return; const x = ac.createBufferSource(), g = ac.createGain(); x.buffer = b; g.gain.value = big ? .55 : .42; x.connect(g).connect(ac.destination); x.start()
   }
   const loseFx = () => { note(311, 0, .3, .12, 'triangle', 294); note(247, .24, .3, .12, 'triangle', 233); note(185, .48, .7, .14, 'triangle', 139) };
   function confetti(n) {
-    if (still) return; const c = $('fx'), g = c.getContext('2d'), w = c.width = c.clientWidth, h = c.height = c.clientHeight, C = ['#f8d24a', '#d4202b', '#f5f0e0', '#2268b8', '#15803f']; const P = Array.from({ length: n }, () => ({ x: w / 2 + (Math.random() - .5) * w * .3, y: h * .62, a: (Math.random() - .5) * w * 1.5, b: -h * (.5 + Math.random() * .9), r: Math.random() * 6, s: 5 + Math.random() * 6, c: pick(...C), o: Math.random() < .35 })); const t0 = performance.now();
+    if (still) return; const c = $('fx'), g = c.getContext('2d'), w = c.width = c.clientWidth, h = c.height = c.clientHeight, C = retro() ? ['#ffdd00', '#ff4444', '#44ddff', '#44cc44', '#ff44aa', '#ffffff'] : ['#f8d24a', '#d4202b', '#f5f0e0', '#2268b8', '#15803f']; const P = Array.from({ length: n }, () => ({ x: w / 2 + (Math.random() - .5) * w * .3, y: h * .62, a: (Math.random() - .5) * w * 1.5, b: -h * (.5 + Math.random() * .9), r: Math.random() * 6, s: 5 + Math.random() * 6, c: pick(...C), o: Math.random() < .35 })); const t0 = performance.now();
     const f = now => { const t = (now - t0) / 1000; g.clearRect(0, 0, w, h); if (t > 1.9) return; g.globalAlpha = Math.min(1, (1.9 - t) * 2); for (const p of P) { g.save(); g.translate(p.x + p.a * t, p.y + p.b * t + h * .85 * t * t); g.rotate(p.r + t * 7); g.fillStyle = p.c; if (p.o) { g.beginPath(); g.ellipse(0, 0, p.s, p.s * Math.abs(Math.cos(t * 6 + p.r)), 0, 0, 7); g.fill() } else g.fillRect(-p.s / 2, -p.s / 3, p.s, p.s * .66 * Math.cos(t * 8 + p.r)); g.restore() } requestAnimationFrame(f) }; requestAnimationFrame(f)
   }
   function react(a, b, pt, net, line, made) {
@@ -134,6 +134,26 @@ const PLAY = (() => {
     if (top) ids.push(top); else if (net >= 10 * m) ids.push('big'); else if (net >= 4 * m) ids.push('w'); else if (lost && !(t === 7 && pt)) ids.push('l');
     speak(...ids); if (net > 0) winFx(net >= 10 * m); else if (lost) loseFx()
   }
+  // Casino ambience (optional, off by default): a real slot-floor recording on one seamless 75 s loop at a steady low
+  // level, nothing added on top. tools/casino_amb.py builds casino-amb.mp3.
+  const AMB = { bed: [0, 74.717] }, AMBV = [0, .022, .042];
+  let amb = null, ambNext = 0, ambForce = null;
+  function ambTick() {
+    const lvl = +look2.amb || 0, want = lvl && sound && !document.hidden && document.body.dataset.tab === 'play';
+    if (!want) { if (amb) { const a = amb; amb = null; try { a.g.gain.setTargetAtTime(0, ac.currentTime, .25); setTimeout(() => { try { a.src.stop() } catch (e) { } }, 1500) } catch (e) { } } return }
+    if (amb === 'loading') return;
+    if (amb) { ctx(); amb.g.gain.setTargetAtTime(AMBV[lvl], ac.currentTime, .4); ambEvent(lvl); return } // ctx() each second keeps the sound from napping
+    amb = 'loading'; getReel('casino-amb').then(b => {
+      if (amb !== 'loading') return; if (!b) { amb = null; return } const c = ctx(), src = c.createBufferSource(), g = c.createGain();
+      src.buffer = b; src.loop = true; src.loopStart = AMB.bed[0]; src.loopEnd = AMB.bed[1]; g.gain.value = 0; g.gain.setTargetAtTime(AMBV[+look2.amb || 1], c.currentTime, 1.2);
+      src.connect(g).connect(c.destination); src.start(0, Math.random() * 74); amb = { src, g }; ambNext = performance.now() + 30000;
+    }, () => { amb = null });
+  }
+  function ambEvent() { // now and then a machine you can see hits a jackpot (lights only)
+    const now = performance.now(); if (now < ambNext) return; ambNext = now + 60000 + Math.random() * 120000;
+    if ((ambForce || Math.random() < .5) && slotKit && slotKit.group.visible) slotKit.jackpot(); ambForce = null;
+  }
+  setInterval(ambTick, 1000);
   function tick(at, vol, f) {
     if (!sound) return;
     try {
@@ -172,7 +192,10 @@ const PLAY = (() => {
     ocean: { sea: 1, felt: '#14224f', box: 0, cell: ['rgba(8,16,46,.35)', 'rgba(8,16,46,.5)'], line: '#f1ecd0', pass: '#f4efd6', dp: '#f4efd6', num: '#eadf4a', field: '#f2383e', come: '#eadf4a', ring: '#f2383e', ats: '#6d1522', shade: '2,6,24', hard: ['#eadf4a', '#1b1a08'], horn: ['#d3202c', '#ffffff'], wall: ['#3a3d45', '#1d1f25', '#111216', '#2d3037'] }
   };
   THEMES.tide = { ...THEMES.ocean, flow: 1 };
-  let theme = 'green', TH = THEMES.green; const CREAM = '#f5f0e0', GOLD = '#f8d24a', SER = 'Besley,"Century Schoolbook",Rockwell,Georgia,serif', NUM = 'Philosopher,Optima,Candara,sans-serif';
+  // Retro (8-bit) mode: one felt, chip set, dice and floor in the 16-colour palette, drawn at low resolution so every pixel shows
+  THEMES.retro = { felt: '#0b0614', box: 0, cell: ['#0b0614', '#120a20'], line: '#b898d8', pass: '#ffffff', dp: '#ffffff', num: '#ffdd00', field: '#ffdd00', come: '#ff4444', ring: '#ffdd00', ats: '#ff44aa', shade: '6,2,14', hard: ['#ffffff', '#1a0a2e'], horn: ['#ff4444', '#ffffff'], wall: ['#2e1044', '#1a0a2e', '#0b0614', '#1a0a2e'] };
+  const thm = () => window.RETRO && RETRO.on ? 'retro' : theme, retro = () => !!(window.RETRO && RETRO.on);
+  let theme = 'green', TH = THEMES.green; const CREAM = '#f5f0e0', GOLD = '#f8d24a', SER0 = 'Besley,"Century Schoolbook",Rockwell,Georgia,serif', NUM0 = 'Philosopher,Optima,Candara,sans-serif'; let SER = SER0, NUM = NUM0; // retro swaps in the pixel font
   const cv = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')] };
   function cloth(g, w, h) {
     if (TH.sea) return g.clearRect(0, 0, w, h); // the water is painted by the shader, under the print
@@ -204,15 +227,18 @@ const PLAY = (() => {
     for (const p of PIP[n]) { g.beginPath(); g.arc(x + z * (.24 + .26 * (p % 3)), y + z * (.24 + .26 * (p / 3 | 0)), z * .095, 0, 7); g.fill() }
   }
   const X0 = 94, X1 = 988, XD = 214, YR = [20, 286, 494, 716, 826, 960], CW = (X1 - XD) / 6, BX = i => XD + CW * i, MID = i => BX(i) + CW / 2;
+  const glowOf = c => { if (typeof c !== 'string' || c[0] !== '#' || c.length < 7) return 'rgba(255,255,255,.5)'; const n = parseInt(c.slice(1, 7), 16); return `rgba(${n >> 16},${n >> 8 & 255},${n & 255},.5)` }; // the glow at half strength
+  function neon(g, blur = 14) { // retro: each line and letter on the felt glows in its own colour, like neon tubing
+    for (const k of ['fillText', 'strokeText', 'stroke']) { const f = g[k].bind(g); g[k] = (...a) => { const col = k === 'fillText' ? g.fillStyle : g.strokeStyle; g.save(); g.shadowColor = glowOf(col); g.shadowBlur = blur; f(...a); g.restore() } } }
   function layout() {
-    const K = 1.6, [c, g] = cv(1000 * K, 1080 * K); cloth(g, c.width, c.height); g.scale(K, K); g.strokeStyle = TH.line; g.lineWidth = 5; g.lineJoin = g.lineCap = 'round';
+    const K = 1.6, [c, g] = cv(1000 * K, 1080 * K); cloth(g, c.width, c.height); g.scale(K, K); if (retro()) neon(g); g.strokeStyle = TH.line; g.lineWidth = 5; g.lineJoin = g.lineCap = 'round';
     const L = (...p) => { g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke() }, cx = (X0 + X1) / 2, my = i => (YR[i] + YR[i + 1]) / 2;
     const outer = () => { g.beginPath(); g.moveTo(12, YR[0]); g.lineTo(12, 860); g.arcTo(12, YR[5], 112, YR[5], 100); g.lineTo(X1, YR[5]); g.lineTo(X1, YR[0]); g.closePath() }, inside = () => { g.beginPath(); g.moveTo(X0, YR[0]); g.lineTo(X0, YR[4] - 46); g.arcTo(X0, YR[4], X0 + 46, YR[4], 46); g.lineTo(X1, YR[4]); g.lineTo(X1, YR[0]); g.closePath() };
     if (TH.box) { TH.bare ? inside() : outer(); g.fillStyle = TH.box; g.fill() }
     outer(); g.stroke(); inside(); g.stroke(); for (const i of [1, 2, 3]) L([X0, YR[i]], [X1, YR[i]]); for (let i = 0; i < 6; i++) L([BX(i), YR[0]], [BX(i), YR[1]]); g.lineWidth = 3; L([XD, 230], [X1, 230]); g.lineWidth = 5;
     txt(g, 'PASS LINE', cx, my(4), 82, TH.pass, { sh: 5 }); txt(g, 'PASS LINE', (12 + X0) / 2, (YR[0] + YR[4]) / 2, 52, TH.pass, { rot: -Math.PI / 2, sh: 4 });
     { const t = 'DON’T PASS BAR', w = wide(g, t, 48), d = 48, tot = w + 26 + d * 2 + 8, a = cx - tot / 2; txt(g, t, a + w / 2, my(3), 48, TH.dp, { sh: 3 }); die2(g, 6, a + w + 26, my(3) - d / 2, d); die2(g, 6, a + w + 34 + d, my(3) - d / 2, d) }
-    txt(g, '3 · 4 · 9 · 10 · 11', cx, 558, 72, TH.field, { num: 1, sh: 4 }); txt(g, 'FIELD', cx, 654, 78, TH.field, { sh: 5 });
+    txt(g, retro() ? '3·4·9·10·11' : '3 · 4 · 9 · 10 · 11', cx, 558, 72, TH.field, { num: 1, sh: 4 }); txt(g, 'FIELD', cx, 654, 78, TH.field, { sh: 5 });
     for (const [n, x, p] of [[2, 184, 'PAYS DOUBLE'], [12, X0 + X1 - 184, 'PAYS TRIPLE']]) { g.strokeStyle = TH.ring; g.lineWidth = 5; g.beginPath(); g.arc(x, 618, 56, 0, 7); g.stroke(); txt(g, n, x, 618, 72, TH.ring, { num: 1, sh: 3 }); arcText(g, p, x, 618, 68, 23, TH.line) } g.strokeStyle = TH.line;
     txt(g, 'COME', cx, my(1), 164, TH.come, { sh: 6, edge: TH.edge, ew: 9 });
     const dx = (X0 + XD) / 2; txt(g, 'DON’T', dx, 52, 29, TH.line); txt(g, 'COME', dx, 86, 29, TH.line); txt(g, 'BAR', dx, 120, 29, TH.line); die2(g, 6, dx - 36, 146, 33); die2(g, 6, dx + 3, 146, 33);
@@ -221,7 +247,7 @@ const PLAY = (() => {
   }
   const CELL = [['h4', 0, 0, 2, 2, '7 to 1'], ['h6', 1, 0, 3, 3, '9 to 1'], ['h8', 2, 0, 4, 4, '9 to 1'], ['h10', 3, 0, 5, 5, '7 to 1'], ['p2', 0, 1, 1, 1, '30 to 1'], ['p3', 1, 1, 1, 2, '15 to 1'], ['p11', 2, 1, 5, 6, '15 to 1'], ['p12', 3, 1, 6, 6, '30 to 1']];
   function middle() {
-    const K = 1.6, [c, g] = cv(1000 * K, 540 * K); cloth(g, c.width, c.height); g.scale(K, K); g.strokeStyle = TH.line; g.lineWidth = 5;
+    const K = 1.6, [c, g] = cv(1000 * K, 540 * K); cloth(g, c.width, c.height); g.scale(K, K); if (retro()) neon(g); g.strokeStyle = TH.line; g.lineWidth = 5;
     for (const [, x, y, a, b, p] of CELL) { const X = 20 + x * 240, Y = 14 + y * 136, D = y ? TH.horn : TH.hard; g.fillStyle = TH.cell[y]; g.fillRect(X, Y, 240, 136); g.strokeRect(X, Y, 240, 136); die2(g, a, X + 62, Y + 22, 54, D); die2(g, b, X + 124, Y + 22, 54, D); txt(g, p, X + 120, Y + 107, 36, TH.line, { num: 1 }) }
     [['SEVEN', '4 to 1', 20], ['ANY CRAPS', '7 to 1', 500]].forEach(([t, p, x]) => { g.fillStyle = TH.cell[0]; g.fillRect(x, 286, 480, 120); g.strokeRect(x, 286, 480, 120); txt(g, t, x + 240, 328, 50, TH.come, { sh: 3, edge: TH.edge, ew: 6 }); txt(g, p, x + 240, 380, 36, TH.line, { num: 1 }) });
     for (const [t, p, x, w, ns] of [['SMALL', '34 to 1', 20, 360, ATS.small[0]], ['ALL', '175 to 1', 380, 240, []], ['TALL', '34 to 1', 620, 360, ATS.tall[0]]]) { const m = x + w / 2; g.fillStyle = TH.ats; g.fillRect(x, 406, w, 124); g.strokeRect(x, 406, w, 124); ns.forEach((n, i) => txt(g, n, m - 124 + i * 62, 440, 46, GOLD, { num: 1 })); if (ns.length) { const a = wide(g, t, 34), b = wide(g, p, 32, 1), q = m - (a + b + 16) / 2; txt(g, t, q + a / 2, 500, 34, '#fff'); txt(g, p, q + a + 16 + b / 2, 500, 32, '#fff', { num: 1 }) } else { txt(g, t, m, 444, 48, GOLD); txt(g, p, m - 12, 500, 31, '#fff', { num: 1 }) } }
@@ -283,7 +309,7 @@ const PLAY = (() => {
     const dt = now - tideAt; tideAt = now; if (!on) return; seaStep(Math.min(.12, dt / 1000) * .294); if (!fly.children.length) draw()
   }
   function dress() { // print the cloth in the chosen colorway
-    TH = THEMES[theme] || THEMES.green; SEA.uSea.value = TH.sea ? 1 : 0; if (TH.sea && R && !SEA.rt) seaInit(); if (!felt.length) return; const set = (m, t) => { if (m.map) m.map.dispose(); m.map = t; m.needsUpdate = true }, L = tex(layout());
+    TH = THEMES[thm()] || THEMES.green; SER = retro() ? 'PixC,monospace' : SER0; NUM = retro() ? 'PixC,monospace' : NUM0; SEA.uSea.value = TH.sea ? 1 : 0; if (TH.sea && R && !SEA.rt) seaInit(); if (!felt.length) return; const set = (m, t) => { if (m.map) m.map.dispose(); m.map = t; m.needsUpdate = true }, L = tex(layout());
     set(felt[0].material, L); felt[1].material.map = L; felt[1].material.needsUpdate = true; set(felt[2].material, tex(middle())); set(wall.material, tex(rubber(), 1.5, 1.5))
   }
   // Chip sets: [value, body, ink, edge-spot colour]. 'match' picks bodies that stand out on each felt.
@@ -295,17 +321,22 @@ const PLAY = (() => {
   const SETS = {
     heritage: { cut: 'triple', 1: ['#efe4c8', '#8a5a2b'], 5: ['#a8372b'], 10: ['#d09a2c', '#4a2c10'], 25: ['#4c7a58'], 100: ['#2d2c31', '#d9b25f'], 500: ['#7b3a5e'] },
     neon: { cut: 'block', 1: ['#f5f7fa', '#ff2e7e'], 5: ['#ff2740', '#fff'], 10: ['#ff9a14', '#27104a'], 25: ['#0fc873', '#08301f'], 100: ['#131318', '#22e0ff'], 500: ['#a92cff', '#ffe14a'] },
+    retro: { cut: 'block', 1: ['#ffffff', '#2288cc'], 5: ['#ff4444', '#ffffff'], 10: ['#2288cc', '#ffffff'], 25: ['#44cc44', '#1a0a2e'], 100: ['#1a0a2e', '#ffdd00'], 500: ['#8860b0', '#ffdd00'] },
     royale: { cut: 'royal', 1: ['#f7f0dc', '#b98a2c'], 5: ['#8f0f22', '#e3b552'], 10: ['#0e5f80', '#e3b552'], 25: ['#0d5c36', '#e3b552'], 100: ['#141216', '#e3b552'], 500: ['#4b1f78', '#e3b552'] }
   };
   let CUT = 'classic'; const rgb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)), gap = (a, b) => Math.hypot(...rgb(a).map((v, i) => v - rgb(b)[i])), blend = (a, b, k) => '#' + rgb(a).map((v, i) => Math.round(v + (rgb(b)[i] - v) * k).toString(16).padStart(2, '0')).join('');
   const spots = () => { const L = []; if (CUT === 'triple') { for (let k = 0; k < 4; k++) for (const j of [-1, 0, 1]) L.push([k * Math.PI / 2 + j * .2, .062]) } else { const [n, w] = { classic: [8, .135], block: [6, .27], royal: [12, .075] }[CUT]; for (let k = 0; k < n; k++) L.push([k * 2 * Math.PI / n, w]) } return L };
   function restyle() {
-    const set = SETS[look2.chips], cloth = TH.box || TH.felt; CUT = set ? set.cut : 'classic';
+    const set = retro() ? SETS.retro : SETS[look2.chips], cloth = TH.box || TH.felt; CUT = set ? set.cut : 'classic';
     DEN = [1, 5, 10, 25, 100, 500].map(v => { let [c, sp] = (set || { ...BASE, ...(look2.chips === 'match' ? ONFELT[theme === 'tide' ? 'ocean' : theme] : {}) })[v]; if (set && gap(c, cloth) < 62) { const a = blend(c, '#ffffff', .3), b = blend(c, '#000000', .55); c = gap(a, cloth) > gap(b, cloth) ? a : b } return [v, c, '#fff', sp || '#f4ecdb'] });
     for (const o of [tops, sides, edges]) for (const k in o) { o[k].map.dispose(); o[k].dispose(); delete o[k] }
     for (const b of $('pchips').children) b.style.backgroundImage = `url(${chipTop(+b.dataset.v, b.dataset.v).toDataURL()})`
   }
-  function chipTop(den, label) {
+  function chipTop(den, label) { // retro: the chip as 24 by 24 pixel art, its value written in the pixel font over it
+    if (!retro()) return chipTop0(den, label); const c = pixelate(chipTop0(den, ''), 32), g = c.getContext('2d'), t = String(label);
+    g.fillStyle = g.strokeStyle = '#1a0a2e'; g.lineWidth = 5; g.lineJoin = 'miter'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `${t.length < 3 ? 118 : t.length < 4 ? 90 : 68}px PixC,monospace`; g.strokeText(t, 96, 102); g.fillText(t, 96, 102); return c }
+  function pixelate(c, n) { const [a, g] = cv(n, n); g.drawImage(c, 0, 0, n, n); const [b, h] = cv(c.width, c.height); h.imageSmoothingEnabled = false; h.drawImage(a, 0, 0, c.width, c.height); return b }
+  function chipTop0(den, label) {
     const [, col, , alt] = DEN.find(d => d[0] === den), [c, g] = cv(192, 192), ring = (q, w, k) => { g.strokeStyle = k; g.lineWidth = w; g.beginPath(); g.arc(0, 0, q, 0, 7); g.stroke() }; g.translate(96, 96); g.fillStyle = col; g.beginPath(); g.arc(0, 0, 96, 0, 7); g.fill();
     g.fillStyle = alt; for (const [a, w] of spots()) { g.beginPath(); g.arc(0, 0, 97, a - w, a + w); g.arc(0, 0, 73, a + w * .9, a - w * .9, true); g.fill() }
     if (CUT === 'royal') { ring(70, 5, '#e3b552'); ring(93, 3, '#e3b552') } else { ring(72, 2, 'rgba(0,0,0,.35)'); ring(74, 1.5, 'rgba(255,255,255,.35)') } ring(95, 2.5, 'rgba(255,255,255,.5)');
@@ -315,6 +346,7 @@ const PLAY = (() => {
   }
   // Carpets: original patterns in the spirit of Strip casino floors, drawn to tile
   const FLOORS = {
+    retro: ['#1a0a2e', (g, A) => { for (const [x, y] of [[0, 0], [256, 256]]) A(x, y, () => { g.fillStyle = '#2e1044'; g.fillRect(-128, -128, 256, 256); g.fillStyle = '#3c2060'; for (const [i, j] of [[-96, -96], [32, 32]]) g.fillRect(i, j, 64, 64) }) }],
     damask: ['#2b0b13', (g, A) => { for (const [x, y] of [[0, 0], [256, 256]]) A(x, y, () => rose(g, 178, '#5c1526', '#a87a34', 8)); for (const [x, y] of [[256, 0], [0, 256]]) A(x, y, () => rose(g, 84, '#1d2746', '#8a642c', 6)) }, .34],
     navy: ['#030a24', (g, A) => { for (const [x, y] of [[0, 0], [256, 0], [128, 128], [384, 128], [0, 256], [256, 256], [128, 384], [384, 384]]) A(x, y, () => { g.strokeStyle = '#10265c'; g.lineWidth = 3; for (const q of [1, .72]) { g.beginPath(); g.moveTo(0, -128 * q); g.bezierCurveTo(20 * q, -70 * q, 128 * q, -70 * q, 128 * q, 0); g.bezierCurveTo(128 * q, 70 * q, 20 * q, 70 * q, 0, 128 * q); g.bezierCurveTo(-20 * q, 70 * q, -128 * q, 70 * q, -128 * q, 0); g.bezierCurveTo(-128 * q, -70 * q, -20 * q, -70 * q, 0, -128 * q); g.stroke() } rose(g, 46, '#0a1b48', '#16326f', 6) }) }],
     onyx: ['#040405', (g, A) => { for (let y = 0; y < 8; y++) for (let x = 0; x < 4; x++) A(x * 128 + (y % 2) * 64, y * 64, () => { for (const [q, c, w] of [[60, '#1c1c20', 4], [42, '#5c0c16', 3], [22, '#18181c', 4]]) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.moveTo(0, -q); g.lineTo(q, 0); g.lineTo(0, q); g.lineTo(-q, 0); g.closePath(); g.stroke() } star(g, 4, 9, 3, '#741220') }) }],
@@ -328,10 +360,11 @@ const PLAY = (() => {
     if (FLOORS[name] && FLOORS[name][2]) { g.fillStyle = `rgba(${FLOORS[name][3] || '14,6,14'},${FLOORS[name][2]})`; g.fillRect(0, 0, 512, 512) } // dimmed to sit quietly under the table
     for (let i = 0; i < 60000; i++) { g.fillStyle = `rgba(${Math.random() < .6 ? '0,0,0' : '255,225,190'},${name === 'damask' ? .07 : .04})`; g.fillRect(Math.random() * 512, Math.random() * 512, 2, 1) } return c
   }
-  const carpet = () => { if (!floorM) return; if (floorM.map) floorM.map.dispose(); floorM.map = tex(floorCanvas(look2.floor), 15, 15); floorM.needsUpdate = true };
+  const carpet = () => { if (!floorM) return; if (floorM.map) floorM.map.dispose(); floorM.map = tex(floorCanvas(retro() ? 'retro' : look2.floor), 15, 15); floorM.needsUpdate = true };
   // Dice: [body, inside, glow, pips, frosted]
-  const DICE = { ruby: ['#a3080d', '#6a0206', '#2a0002'], black: ['#141417', '#0a0a0c', '#000000', '#ffffff', 0, 1], sapphire: ['#1747c9', '#0c2a86', '#071a4a'], emerald: ['#0b8f4a', '#066133', '#03331b'], amber: ['#f08a00', '#9a4a00', '#4a2000'], violet: ['#7427b8', '#4a1580', '#250a42'], smoke: ['#26262c', '#101014', '#08080a'], ivory: ['#f4ead2', '#d8c9a4', '#2a2418', '#1b1512', 1], frost: ['#d9403a', '#a82a28', '#3a0c0c', '#ffffff', 1] };
-  function paintDice() { if (!dieM) return; const [a, b, e, p, f, solid] = DICE[look2.dice] || DICE.ruby, o = dieM.outer, n = dieM.inner; o.color.set(a).convertSRGBToLinear(); n.color.set(b).convertSRGBToLinear(); o.emissive.set(e).convertSRGBToLinear(); o.roughness = f ? .6 : .05; o.clearcoat = f ? .1 : solid ? .35 : look2.dice === 'ruby' ? .55 : 1; o.envMapIntensity = n.envMapIntensity = solid ? .16 : look2.dice === 'ruby' ? .28 : .42; o.opacity = solid || look2.dice === 'ivory' ? 1 : f ? .94 : look2.dice === 'smoke' ? .9 : look2.dice === 'ruby' ? .88 : .84; dieM.dot.color.set(p || '#fffdf8').convertSRGBToLinear(); dieM.dot.emissive.set(p ? '#000' : '#55504a'); if (p === '#ffffff') dieM.dot.emissive.set('#55504a'); for (const m of [o, n, dieM.dot]) m.needsUpdate = true }
+  const DICE = { retro: ['#ff2a55', '#b0103a', '#ff1a4a', '#ffffff'], ruby: ['#a3080d', '#6a0206', '#2a0002'], black: ['#141417', '#0a0a0c', '#000000', '#ffffff', 0, 1], sapphire: ['#1747c9', '#0c2a86', '#071a4a'], emerald: ['#0b8f4a', '#066133', '#03331b'], amber: ['#f08a00', '#9a4a00', '#4a2000'], violet: ['#7427b8', '#4a1580', '#250a42'], smoke: ['#26262c', '#101014', '#08080a'], ivory: ['#f4ead2', '#d8c9a4', '#2a2418', '#1b1512', 1], frost: ['#d9403a', '#a82a28', '#3a0c0c', '#ffffff', 1] };
+  function paintDice() { if (!dieM) return; const [a, b, e, p, f, solid] = (retro() ? DICE.retro : DICE[look2.dice]) || DICE.ruby, o = dieM.outer, n = dieM.inner; o.color.set(a).convertSRGBToLinear(); n.color.set(b).convertSRGBToLinear(); o.emissive.set(e).convertSRGBToLinear(); o.roughness = f ? .6 : .05; o.clearcoat = f ? .1 : solid ? .35 : look2.dice === 'ruby' ? .55 : 1; o.envMapIntensity = n.envMapIntensity = solid ? .16 : look2.dice === 'ruby' ? .28 : .42; o.opacity = solid || look2.dice === 'ivory' ? 1 : f ? .94 : look2.dice === 'smoke' ? .9 : look2.dice === 'ruby' ? .88 : .84; dieM.dot.color.set(p || '#fffdf8').convertSRGBToLinear(); dieM.dot.emissive.set(p ? '#000' : '#55504a'); if (p === '#ffffff') dieM.dot.emissive.set('#55504a'); const r8 = retro(); if (r8) { o.emissive.set('#ff1a4a').convertSRGBToLinear(); o.emissiveIntensity = .45; o.opacity = .92; dieM.dot.emissive.set('#ffffff') } else o.emissiveIntensity = 1;
+    for (const D of dice) { const u = D.userData; if (u.pm) u.pm.geometry = r8 ? u.sq : u.rd; if (u.halo) u.halo.visible = r8 } /* retro: square pips and a neon halo */ for (const m of [o, n, dieM.dot]) m.needsUpdate = true }
 
   /* ---------- scene ---------- */
   let R, S, cam, ray, wall, floorM, floorMesh, dieM, felt = [], dice = [], chips, fly, marks, placard, puck, rack, cane, fit, pend = null, flying = 0, alive = false, tw = [], ready = false;
@@ -365,11 +398,7 @@ const PLAY = (() => {
     ring(6.5, H + 1.5, 2.5, .62, 1.15, .4, new THREE.MeshPhongMaterial({ color: '#2f130d', specular: '#1c1512', shininess: 14, bumpMap: ht, bumpScale: .03 }), .2); ring(6.1, H + 1.1, 2, .7, -4.6, 5.6, new THREE.MeshPhongMaterial({ map: tex(wc, .09, .09), specular: '#1a100a', shininess: 20 })); S.children.forEach(o => { if (o.geometry && o.geometry.type === 'ExtrudeGeometry') solid.push(o) });
     // casino carpet: a dark damask, woven and softly lit
     floorM = baked(new THREE.MeshBasicMaterial(), LITE.floor, [90, 90]); const fl = floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), floorM); fl.rotation.x = -Math.PI / 2; fl.position.y = -4.6; fl.receiveShadow = true; S.add(fl); carpet();
-    slots.length = 0; const SC = [['#ffb02e', '#b3122a'], ['#37c6e8', '#1b2f86'], ['#ff5d8f', '#5a1280'], ['#8be05a', '#0d5a4b']];
-    for (let i = 0; i < 12; i++) {
-      const [a, b] = SC[i % 4], [c, g] = cv(128, 200), gr = g.createLinearGradient(0, 0, 0, 200); gr.addColorStop(0, a); gr.addColorStop(1, b); g.fillStyle = gr; g.fillRect(0, 0, 128, 200); g.fillStyle = '#fff8e0'; for (let r = 0; r < 3; r++)g.fillRect(10 + r * 38, 78, 32, 64); g.fillStyle = b; for (let r = 0; r < 3; r++) { g.beginPath(); g.arc(26 + r * 38, 110, 11, 0, 7); g.fill() } g.fillStyle = '#fff3c4'; g.fillRect(14, 16, 100, 34);
-      const m = new THREE.Mesh(new THREE.BoxGeometry(3.2, 8, 2.4), new THREE.MeshStandardMaterial({ color: '#1b1114', roughness: .4 })); const f = new THREE.Mesh(new THREE.PlaneGeometry(2.7, 4.6), new THREE.MeshBasicMaterial({ map: tex(c), fog: false })); m.position.set((i - 5.5) * 4, -.6, -32); f.position.set((i - 5.5) * 4, 1, -30.75); S.add(m, f); slots.push(m, f)
-    }
+    buildSlots();
     const [bc, bg] = cv(64, 64), rg = bg.createRadialGradient(32, 32, 2, 32, 32, 32); rg.addColorStop(0, 'rgba(255,226,160,1)'); rg.addColorStop(.6, 'rgba(255,190,90,.5)'); rg.addColorStop(1, 'rgba(255,170,60,0)'); bg.fillStyle = rg; bg.fillRect(0, 0, 64, 64); const bm = new THREE.SpriteMaterial({ map: tex(bc), transparent: true, depthWrite: false, fog: false, opacity: .85 });
     { const v = []; for (let i = 0; i < 46; i++) v.push((i - 23) * 2.3, 6 + (i % 3) * 3.4 + Math.random(), -42); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); S.add(new THREE.Points(g, new THREE.PointsMaterial({ map: bm.map, size: 1.4, transparent: true, depthWrite: false, fog: false, opacity: .85 }))) }
     // dice: clear red acetate, sharp edges, flush white pips you can see through the body
@@ -381,6 +410,11 @@ const PLAY = (() => {
       const D = new THREE.Group(), a = new THREE.Mesh(g, inner), b = new THREE.Mesh(g, outer); b.castShadow = true; a.renderOrder = 1; b.renderOrder = 3; D.add(a, b);
       const pv = [], pn = [], a0 = new THREE.Vector3(), zq = new THREE.Quaternion(); DIR().forEach((d, f) => { zq.setFromUnitVectors(new THREE.Vector3(0, 0, 1), d); for (const n of PIP[FV[f]]) { const cx = (n % 3 - 1) * .225, cy = ((n / 3 | 0) - 1) * .225; for (let k = 0; k < 22; k++) for (const [u, v] of [[0, 0], [Math.cos(k * .2856), Math.sin(k * .2856)], [Math.cos((k + 1) * .2856), Math.sin((k + 1) * .2856)]]) { a0.set(cx + u * .083, cy + v * .083, h + .002).applyQuaternion(zq); pv.push(a0.x, a0.y, a0.z); pn.push(d.x, d.y, d.z) } } });
       const pg2 = new THREE.BufferGeometry(); pg2.setAttribute('position', new THREE.Float32BufferAttribute(pv, 3)); pg2.setAttribute('normal', new THREE.Float32BufferAttribute(pn, 3)); const pm = new THREE.Mesh(pg2, dot); pm.renderOrder = 2; D.add(pm); S.add(D); dice.push(D)
+      { const sv = [], sn = []; DIR().forEach((d, f) => { zq.setFromUnitVectors(new THREE.Vector3(0, 0, 1), d); for (const n of PIP[FV[f]]) { const cx = (n % 3 - 1) * .225, cy = ((n / 3 | 0) - 1) * .225, e = .072; for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) { a0.set(cx + u * e, cy + v * e, h + .002).applyQuaternion(zq); sv.push(a0.x, a0.y, a0.z); sn.push(d.x, d.y, d.z) } } }); // square pips for retro
+        const sq = new THREE.BufferGeometry(); sq.setAttribute('position', new THREE.Float32BufferAttribute(sv, 3)); sq.setAttribute('normal', new THREE.Float32BufferAttribute(sn, 3));
+        const [hc, hg] = cv(128, 128), gr = hg.createRadialGradient(64, 64, 8, 64, 64, 64); gr.addColorStop(0, 'rgba(255,40,90,.42)'); gr.addColorStop(.45, 'rgba(255,30,80,.15)'); gr.addColorStop(1, 'rgba(255,30,80,0)'); hg.fillStyle = gr; hg.fillRect(0, 0, 128, 128);
+        const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(hc), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })); halo.scale.set(DS * 2.6, DS * 2.6, 1); halo.renderOrder = 4; halo.visible = false; D.add(halo);
+        D.userData = { pm, rd: pg2, sq, halo } }
     }
     chips = new THREE.Group(); rack = new THREE.Group(); fly = new THREE.Group(); marks = new THREE.Group(); S.add(chips, rack, fly, marks);
     // digital limit sign: a glass monitor with a lit green edge, on an arm built into the rail
@@ -397,7 +431,7 @@ const PLAY = (() => {
     const [cc, kg] = cv(2048, 32); const kgr = kg.createLinearGradient(0, 0, 2048, 0); kgr.addColorStop(0, '#8a5320'); kgr.addColorStop(.25, '#c98f46'); kgr.addColorStop(1, '#dcae68'); kg.fillStyle = kgr; kg.fillRect(0, 0, 2048, 32); for (let i = 0; i < 900; i++) { kg.fillStyle = `rgba(70,32,6,${Math.random() * .2})`; kg.fillRect(Math.random() * 2048, Math.random() * 32, 20 + Math.random() * 90, 1) } for (let d = 5.35; d < len; d += 1.9) { kg.fillStyle = 'rgba(60,26,6,.75)'; kg.fillRect(d / len * 2048 - 3, 0, 6, 32) }
     cane = new THREE.Mesh(cg, new THREE.MeshPhysicalMaterial({ map: tex(cc), roughness: .35, clearcoat: .7, clearcoatRoughness: .2 })); cane.castShadow = true; cane.visible = false; S.add(cane);
     dice.forEach(d => caster(d.children[1].geometry, d)); caster(cane.geometry, cane); bake(sp);
-    ready = true; requestAnimationFrame(tide); homeDice(); size(); refresh(); cane.visible = true; R.compile(S, cam); cane.visible = false;
+    ready = true; requestAnimationFrame(tide); setTimeout(twinkle, 1000); try { document.fonts.load("40px 'Alfa Slab One'").then(() => { if (!retro()) { buildSlots(); draw() } }) } catch (e) { } homeDice(); size(); refresh(); cane.visible = true; R.compile(S, cam); cane.visible = false;
   }
   // How you set the dice before a throw. Only for show: throwDice draws the roll without looking at it
   let posed = null;  const faceUp = q => { let b = 0, m = -2; DIR().forEach((d, i) => { const y = d.applyQuaternion(q).y; if (y > m) { m = y; b = i } }); return FV[b] };
@@ -409,10 +443,23 @@ const PLAY = (() => {
   function homeDice() { dice.forEach((d, i) => { d.position.set(HOME[i][0], DS / 2, HOME[i][1]); d.quaternion.copy(UP((posed || vals)[i])); d.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), i ? -.2 : .25)) }) }
   // Full screen sharpness while the table is still; fewer pixels while things move, fewer again if the phone can't keep up
   let quick = 3, moving = false; try { quick = +localStorage.getItem('craps-q2') || 3 } catch (e) { }
-  const ratio = () => { const top = devicePixelRatio || 1; return look2.gfx === 'sharp' ? Math.min(top, 3) : look2.gfx === 'smooth' ? Math.min(top, moving ? 1.25 : 2) : Math.min(top, moving ? quick : 3) };
+  const ratio = () => (() => { const top = devicePixelRatio || 1; return look2.gfx === 'sharp' ? Math.min(top, 3) : look2.gfx === 'smooth' ? Math.min(top, moving ? 1.25 : 2) : Math.min(top, moving ? quick : 3) })();
   function motion(on) { if (moving === on || !ready) return; moving = on; const k = ratio(); if (Math.abs(R.getPixelRatio() - k) > .01) { R.setPixelRatio(k); draw() } }
   function pace(L) { if (look2.gfx !== 'auto' || L.length < 30 || quick <= 1.5) return; const late = L.slice(4).filter(d => d > 21).length / (L.length - 4); if (late > .3) { quick -= late > .6 ? .5 : .25; try { localStorage.setItem('craps-q2', quick) } catch (e) { } } }
-  const slots = []; // the machines across the room: from straight above you'd only see their lids
+  const slots = []; let slotKit = null, slotFast = 0; // the machines across the room (slots.js): from straight above you'd only see their lids
+  function buildSlots() {
+    if (slotKit) slotKit.dispose(); if (!window.SLOTS) return;
+    slotKit = SLOTS.build(THREE, { retro: retro(), logo: retro() ? 'PixC,monospace' : "'Alfa Slab One',Georgia,serif", text: retro() ? 'PixC,monospace' : 'Barlow,Arial,sans-serif' });
+    S.add(slotKit.group); slots.length = 0; slots.push(slotKit.group); slotKit.group.visible = look2.cam !== 'whole';
+  }
+  // Keep the machines' lights chasing while they're on screen: a few frames a second, smooth while a reel spins.
+  // It stops two minutes after your last touch, and whenever the dice are moving (the game draws every frame then anyway).
+  const slotBox = new THREE.Box3(new THREE.Vector3(-26, -4.6, -33.2), new THREE.Vector3(26, 7, -30)), frus = new THREE.Frustum(), pv = new THREE.Matrix4();
+  const slotsShow = () => { if (!slotKit || !slotKit.group.visible) return false; cam.updateMatrixWorld(); pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); frus.setFromProjectionMatrix(pv); return frus.intersectsBox(slotBox) };
+  function twinkle() {
+    const now = performance.now(), on = ready && !busy && !still && !document.hidden && document.body.dataset.tab === 'play' && now - touched < 120000 && slotsShow();
+    if (on) draw(); setTimeout(twinkle, on ? (slotFast === 2 ? 45 : 380) : 600);
+  }
   function size() {
     if (!ready) return; const w = $('stage').clientWidth, h = $('stage').clientHeight; if (!w || !h) return; const all = look2.cam === 'whole'; R.setPixelRatio(ratio()); const up = all ? $('stage').offsetTop : 0, H2 = h + up; $('play').classList.toggle('whole', all); slots.forEach(o => o.visible = !all); $('cv').style.cssText = all ? `top:${-up}px;height:${H2}px` : ''; R.setSize(w, H2, false); cam.clearViewOffset(); cam.aspect = w / h; cam.fov = all ? 44 : 38; cam.updateProjectionMatrix();
     // 'whole' holds one steady view of both ends; 'follow' frames your half and chases the dice
@@ -422,7 +469,7 @@ const PLAY = (() => {
       if (hit) { const q = felt4.map(p => p.clone().project(c)), area = Math.abs(q.reduce((a, p, i) => { const n = q[(i + 1) % 4]; return a + p.x * n.y - n.x * p.y }, 0)); if (area > top) { top = area; best = hit } } }
     if (up) cam.setViewOffset(w, h, 0, -up, w, H2); fit = best || fit; if (!busy) { cam.position.copy(fit.p); look.copy(fit.t); cam.lookAt(look) } draw()
   }
-  let look; const draw = () => { if (!ready) return; cast(); if ((busy || fly.children.length) && look2.cam === 'whole' && !noPlate) layered(); else { plateOk = false; R.render(S, cam) } };
+  let look; const draw = () => { if (!ready) return; cast(); if (slotKit && slotKit.group.visible) slotFast = slotKit.tick(performance.now()); if ((busy || fly.children.length) && look2.cam === 'whole' && !noPlate) layered(); else { plateOk = false; R.render(S, cam) } };
 
   /* ---------- chips ---------- */
   const tops = {}, sides = {};
@@ -665,15 +712,15 @@ const PLAY = (() => {
     $('pcam').onclick = () => { if (busy) return; look2.cam = look2.cam === 'whole' ? 'follow' : 'whole'; size(); refresh() };
     $('podds').onclick = () => { $('menu').hidden = true; $('oddsbox').hidden = !$('oddsbox').hidden; if (!$('oddsbox').hidden) oddsUI() };
     $('oddsbox').onclick = e => { const b = e.target.closest('button'); if (!b || busy) return; const n = +b.dataset.n, x = +b.dataset.x, k = b.dataset.k, q = openBets().find(a => a[0] === k && a[1] === n); if (!q) return; const v = oddsFor(k, n, q[2], x); setOdds(k, n, v); say(!x ? 'Odds off the ' + n : isLay(k) ? fmt(v) + ' laid against the ' + n + ' to win ' + fmt(r2(v / OP[n])) : fmt(v) + ' in odds on the ' + n + ', ' + x + 'x') };
-    const openSet = () => { if (busy) return; $('oddsbox').hidden = true; $('menu').hidden = !$('menu').hidden; $('pb').value = s.start; $('pm').value = s.min; $('pcow').value = s.cow ? 1 : 0; $('plim').value = s.lim; $('pfelt').value = theme; for (const k in look2) if ($('l' + k)) $('l' + k).value = look2[k]; $('pvoice').value = voice; $('psnd').value = sound ? 1 : 0; $('pspeed').value = speed }; $('t4').onclick = () => { $('tabs').hidden = true; $('t1').click(); openSet() };
+    const openSet = () => { if (busy) return; $('oddsbox').hidden = true; $('menu').hidden = !$('menu').hidden; $('pb').value = s.start; $('pm').value = s.min; $('pcow').value = s.cow ? 1 : 0; $('plim').value = s.lim; $('pfelt').value = theme; for (const k in look2) if ($('l' + k)) $('l' + k).value = look2[k]; $('pvoice').value = voice; $('psnd').value = sound ? 1 : 0; $('pamb').value = look2.amb || '0'; $('pspeed').value = speed }; $('t4').onclick = () => { $('tabs').hidden = true; $('t1').click(); openSet() };
     $('pspd').onclick = () => { speed = speed % 3 + 1; $('pspeed').value = speed; refresh() }; $('pspeed').onchange = e => { speed = +e.target.value; refresh() };
-    $('pvoice').onchange = e => { voice = e.target.value; refresh(); voice === 'mute' ? hush() : speak('co7') }; $('psnd').onchange = e => { sound = e.target.value === '1'; refresh(); clink() };
+    $('pvoice').onchange = e => { voice = e.target.value; refresh(); voice === 'mute' ? hush() : speak('co7') }; $('psnd').onchange = e => { sound = e.target.value === '1'; refresh(); clink(); ambTick() }; $('pamb').onchange = e => { look2.amb = e.target.value; save(); ambTick() };
     $('pcow').onchange = e => { s.cow = e.target.value === '1'; undo = []; say(s.cow ? 'Come odds now work on the come-out' : 'Come odds are off on the come-out') };
-    $('pfelt').onchange = e => { theme = e.target.value; TH = THEMES[theme]; if (ready) dress(); restyle(); refresh() };
+    $('pretro').value = retro() ? '1' : '0'; $('pretro').onchange = e => RETRO.set(e.target.value === '1'); addEventListener('retro', () => { $('pretro').value = retro() ? '1' : '0' }); $('pfelt').onchange = e => { theme = e.target.value; TH = THEMES[thm()]; if (ready) dress(); restyle(); refresh() };
     for (const k in look2) if ($('l' + k)) $('l' + k).onchange = e => { look2[k] = e.target.value; if (k === 'chips') restyle(); if (ready && k === 'dice') paintDice(); if (ready && k === 'floor') carpet(); if (k === 'sfx') tryDice(); refresh() };
     $('plim').onchange = e => { s.lim = e.target.value; undo = []; say('Odds limit is now ' + (s.lim === '345' ? '3x, 4x or 5x by point' : '5x on every point')) };
     $('pm').onchange = e => { s.min = +e.target.value; undo = []; say('Table limits are now ' + fmt(s.min) + ' to ' + fmt(maxBet(s))) };
-    document.addEventListener('pointerdown', () => { try { ctx() } catch (e) { } if (voice !== 'mute') getVoice(voice); getReel('win'); getReel('bigwin'); loadFx(); if (!s.rolls && !onPlay(s) && document.body.classList.contains('playing')) speak('hi') }, { once: true, capture: true });
+    document.addEventListener('pointerdown', () => { try { ctx() } catch (e) { } if (voice !== 'mute') getVoice(voice); getReel('win'); getReel('bigwin'); if (retro()) { getReel('retro-win'); getReel('retro-bigwin') } loadFx(); if (!s.rolls && !onPlay(s) && document.body.classList.contains('playing')) speak('hi') }, { once: true, capture: true });
     $('pnew').onclick = () => { if (busy) return; const b = Math.round(+$('pb').value), m = +$('pm').value; if (!(b >= m)) return say('Buy in for at least one minimum bet'); const { cow, lim } = s; s = freshPlay(b, m); Object.assign(s, { cow, lim }); if (st.eq.length > 1) { const E = st.eq; past.unshift({ d: st.at, n: E.length - 1, b: E[0], net: r2(E[E.length - 1] - E[0]), hi: Math.max(...E), lo: Math.min(...E) }); past.length = Math.min(past.length, 30) } st = freshStats(b); speak('hi'); undo = []; hist = []; mem = null; $('menu').hidden = true; say('Welcome to the table. ' + fmt(m) + ' minimum, 5x odds') };
   }
   function load(d) {
@@ -684,11 +731,12 @@ const PLAY = (() => {
   const boot = async () => {
     if (!window.THREE || !window.CANNON) { $('wait').textContent = 'The 3D table couldn’t load. Check your connection and reload, or use the Simulation tab.'; return }
     try { await Promise.race([Promise.all([document.fonts.load('700 80px Besley'), document.fonts.load('700 80px Philosopher'), document.fonts.load('700 40px Barlow')]), new Promise(r => setTimeout(r, 2500))]) } catch (e) { }
-    try { look = new THREE.Vector3(); TH = THEMES[theme]; build(); restyle(); refresh(); hands(); $('wait').hidden = true } catch (e) { ready = false; console.error(e); $('wait').textContent = 'This device can’t draw the 3D table. The Simulation tab still works.' }
+    try { look = new THREE.Vector3(); TH = THEMES[thm()]; build(); restyle(); refresh(); hands(); $('wait').hidden = true } catch (e) { ready = false; console.error(e); $('wait').textContent = 'This device can’t draw the 3D table. The Simulation tab still works.' }
   };
   const ro3 = new ResizeObserver(size); ro3.observe($('stage'));
   // What the blackjack table borrows: chips, sounds and the one sound switch
   const bj = { chipTop: (v, felt) => { // felt given: the chip colours matched to that felt, as craps does with matching chips
-    if (!felt) return chipTop(v, v); const was = [DEN, CUT]; DEN = [1, 5, 10, 25, 100, 500, 1000].map(d => { const [c, sp] = { ...BASE, 1000: ['#e8b422', '#6a1c14'], ...(ONFELT[felt === 'tide' ? 'ocean' : felt] || {}) }[d]; return [d, c, '#fff', sp || '#f4ecdb'] }); CUT = 'classic'; try { return chipTop(v, v) } finally { [DEN, CUT] = was } }, GLSL, clink, stack: () => { real('stack', .25, .3); real('chip', .7, .28) }, rake: () => real('stack', .02, .15, { rate: .94 }), slide: (k = 1) => drag(.11 * k), get sound() { return sound }, set sound(v) { sound = v; save() } };
-  return { bj, dump, load, boot, refresh, stats, _: { physics, knocks, line, getVoice, get ac() { return ac }, get s() { return s }, get busy() { return busy }, fit: () => [fit.p, fit.t], getReel, get R() { return R }, motion, pay: (a, b, sp) => { vals = [a, b]; finish(a, b); hud(); settleChips(sp) }, scr: (x, z) => { const v = new THREE.Vector3(x, 0, z).project(cam), r = $('cv').getBoundingClientRect(); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height] } } };
+    if (!felt) return chipTop(v, v); const was = [DEN, CUT]; DEN = [1, 5, 10, 25, 100, 500, 1000].map(d => { const [c, sp] = (retro() ? { ...SETS.retro, 1000: ['#ffdd00', '#884400'] } : { ...BASE, 1000: ['#e8b422', '#6a1c14'], ...(ONFELT[felt === 'tide' ? 'ocean' : felt] || {}) })[d]; return [d, c, '#fff', sp || '#f4ecdb'] }); CUT = retro() ? 'block' : 'classic'; try { return chipTop(v, v) } finally { [DEN, CUT] = was } }, GLSL, clink, stack: () => { real('stack', .25, .3); real('chip', .7, .28) }, rake: () => real('stack', .02, .15, { rate: .94 }), slide: (k = 1) => drag(.11 * k), jingle: async big => { if (!sound) return; ctx(); const b = await getReel(big ? 'retro-bigwin' : 'retro-win').catch(() => null); if (!b || !sound) return; const x = ac.createBufferSource(), g = ac.createGain(); x.buffer = b; g.gain.value = big ? .5 : .4; x.connect(g).connect(ac.destination); x.start() }, /* retro mode's win tune, for blackjack */ get sound() { return sound }, set sound(v) { sound = v; save() } };
+  addEventListener('retro', () => { if (!ready) return; TH = THEMES[thm()]; dress(); restyle(); carpet(); paintDice(); buildSlots(); size(); draw() });
+  return { bj, dump, load, boot, refresh, stats, _: { ambForce: v => { ambForce = v; ambNext = 0 }, get slotKit() { return slotKit }, get S() { return S }, get cam() { return cam }, draw: () => draw(), slots, physics, knocks, line, getVoice, get ac() { return ac }, get s() { return s }, get busy() { return busy }, fit: () => [fit.p, fit.t], getReel, get R() { return R }, motion, pay: (a, b, sp) => { vals = [a, b]; finish(a, b); hud(); settleChips(sp) }, scr: (x, z) => { const v = new THREE.Vector3(x, 0, z).project(cam), r = $('cv').getBoundingClientRect(); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height] } } };
 })();
