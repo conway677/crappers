@@ -35,14 +35,18 @@ const BJ = (() => {
     const sum = bets.reduce((a, b) => a + b.bet, 0); if (g.phase !== 'bet' || !bets.length || sum > g.bank) return false;
     if (g.cut) shuffle(g); g.bank -= sum; g.cur = 0; g.ins = 0; g.err = null; g.pick = undefined; g.dealer = []; g.up = false;
     g.hands = bets.map(b => ({ spot: b.spot, bet: b.bet, cards: [], split: false, aces: false, done: false, dbl: false, sur: false, res: '', pay: 0 })); g.start = g.bank + sum;
-    for (let k = 0; k < 2; k++) { for (let i = 0; i < g.hands.length; i++) give(g, i); const c = draw(g); g.dealer.push(c); ev(g, { t: 'dealer', c, down: k === 1 }) }
-    if (val(g.dealer[0]) === 1) { g.phase = 'ins'; return true } if (val(g.dealer[0]) === 10) peek(g); else next(g); return true
+    const no = Math.max(0, Math.min(6, g.opp | 0)); g.oth = Array.from({ length: no }, () => []); // other players at the table (first base side): dealt first, play basic strategy before you
+    for (let k = 0; k < 2; k++) { for (let j = 0; j < no; j++) { const c = draw(g); g.oth[j].push(c); ev(g, { t: 'ocard', o: j, c }) } for (let i = 0; i < g.hands.length; i++) give(g, i); const c = draw(g); g.dealer.push(c); ev(g, { t: 'dealer', c, down: k === 1 }) }
+    if (val(g.dealer[0]) === 1) { g.phase = 'ins'; return true } if (val(g.dealer[0]) === 10) peek(g); else { others(g); next(g) } return true
   }
   function insure(g, yes) { // all hands or none, half of each bet
     if (g.phase !== 'ins') return false; const cost = insCost(g); if (yes && cost <= g.bank) { g.ins = cost; g.bank -= cost; ev(g, { t: 'ins' }) } peek(g); return true
   }
   const insCost = g => g.hands.reduce((a, h) => a + h.bet / 2, 0);
-  function peek(g) { const bj = T(g.dealer) === 21; ev(g, { t: 'peek', bj }); if (bj) { flip(g); settle(g) } else next(g) }
+  function peek(g) { const bj = T(g.dealer) === 21; ev(g, { t: 'peek', bj }); if (bj) { flip(g); settle(g) } else { others(g); next(g) } }
+  function others(g) { // each other player plays basic strategy without splitting: hits, doubles take one card
+    for (let j = 0; j < (g.oth || []).length; j++) { const h = g.oth[j]; for (let n = 0; n < 9 && T(h) < 21; n++) { const a = basic(h, g.dealer[0], { hit: 1, stand: 1, double: h.length === 2 }, g.rules); if (a !== 'hit' && a !== 'double') break; const c = draw(g); h.push(c); ev(g, { t: 'ocard', o: j, c }); if (a === 'double') break } }
+  }
   const flip = g => { if (!g.up) { g.up = true; ev(g, { t: 'hole', c: g.dealer[1] }) } };
   function can(g) {
     const n = {}; if (g.phase !== 'play') return n; const h = g.hands[g.cur], two = h.cards.length === 2, money = g.bank >= h.bet; let k = 0; for (const x of g.hands) if (x.spot === h.spot) k++;
@@ -118,7 +122,7 @@ const BJ = (() => {
     else e.fix.forEach((f, i) => { const h = g.hands[i]; if (f.r !== h.res || f.p !== h.pay) { ev(g, { t: 'fix', i, r: f.r, pay: f.p, was: h.res, d: f.p - h.pay }); h.res = f.r; h.pay = f.p } });
     g.net = g.bank - g.start; return e
   }
-  function collect(g) { if (g.phase !== 'done') return false; for (const h of g.hands) for (const c of h.cards) g.disc.push(c); for (const c of g.dealer) g.disc.push(c); g.hands = []; g.dealer = []; g.phase = 'bet'; g.ins = 0; return true }
+  function collect(g) { if (g.phase !== 'done') return false; for (const h of g.oth || []) for (const c of h) g.disc.push(c); g.oth = []; for (const h of g.hands) for (const c of h.cards) g.disc.push(c); for (const c of g.dealer) g.disc.push(c); g.hands = []; g.dealer = []; g.phase = 'bet'; g.ins = 0; return true }
 
   // Basic strategy for 2 or more decks (total-dependent). Used by the checks now and for grading plays later.
   const inn = (x, a, b) => x >= a && x <= b;
