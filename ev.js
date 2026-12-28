@@ -135,11 +135,13 @@ const EVSIM = (() => {
 
   function merge(a, b) { if (!a) return b; const o = { shoes: (a.shoes || 0) + (b.shoes || 0), seen: a.seen + b.seen, played: a.played + b.played, sumW: a.sumW + b.sumW, sumW2: a.sumW2 + b.sumW2, sumI: a.sumI + b.sumI, insT: a.insT + b.insT, tcHist: a.tcHist.slice(), tcWin: a.tcWin.slice(), tcBet: a.tcBet.slice(), tcW2: a.tcW2.slice(), tcPl: a.tcPl.slice() }; for (let i = 0; i < o.tcHist.length; i++) for (const k of ['tcHist', 'tcWin', 'tcBet', 'tcW2', 'tcPl']) o[k][i] += b[k][i]; return o }
   // the numbers people use: per round observed (sitting out counts as a round at $0)
+  let CEK = -2 / Math.log(.005); // CE's Kelly factor: 0.377, the same as a 0.5% risk of ruin
+  const setCE = ror => { CEK = -2 / Math.log(Math.max(1e-6, Math.min(.5, ror))); return CEK };
   function stats(t, perHour, bank, shoeMin) {
     if (shoeMin > 0 && t.shoes) perHour = (t.seen / t.shoes) * 60 / shoeMin; // a timed shoe (shuffle to shuffle) and the rounds a shoe the sim counted
     const n = t.seen, ev = t.sumW / n, sd = Math.sqrt(Math.max(0, t.sumW2 / n - ev * ev)), se = sd / Math.sqrt(n), avgBet = t.sumI / n, avgPlayed = t.played ? t.sumI / t.played : 0, /* like CVCX: average over every round, sat-out rounds at $0 */ edge = t.sumI ? t.sumW / t.sumI : 0;
-    const di = sd ? 1000 * ev / sd : 0, n0 = ev > 0 ? (sd / ev) ** 2 : Infinity, ror = ev > 0 && bank ? Math.exp(-2 * ev * bank / (sd * sd)) : ev > 0 ? null : 1;
-    return { rounds: n, played: t.played, ev, se, sd, avgBet, avgPlayed, n0Rounds: n0, edge, edgeSe: avgBet ? se / avgBet : 0, perHour: ev * perHour, perHourSe: se * perHour, sdHour: sd * Math.sqrt(perHour), di, score: di > 0 ? di * di : 0, n0, n0Hours: n0 / perHour, ror, insT: t.insT, perShoe: t.shoes ? n / t.shoes : 0, rph: perHour }
+    const ce = bank ? ev - sd * sd / (2 * CEK * bank) : null, /* certainty equivalent (as CVCX): the sure win worth the same as this game to a player who bets this fraction of Kelly (CEK) on this bankroll */ di = sd ? 1000 * ev / sd : 0, n0 = ev > 0 ? (sd / ev) ** 2 : Infinity, ror = ev > 0 && bank ? Math.exp(-2 * ev * bank / (sd * sd)) : ev > 0 ? null : 1;
+    return { rounds: n, played: t.played, ev, se, sd, avgBet, avgPlayed, n0Rounds: n0, edge, edgeSe: avgBet ? se / avgBet : 0, ce, ceHour: ce == null ? null : ce * perHour, perHour: ev * perHour, perHourSe: se * perHour, sdHour: sd * Math.sqrt(perHour), di, score: di > 0 ? di * di : 0, n0, n0Hours: n0 / perHour, ror, insT: t.insT, perShoe: t.shoes ? n / t.shoes : 0, rph: perHour }
   }
 
   /* ---------- new bets on a finished sim, without running it again (as CVCX does with its custom bets) ----------
@@ -193,19 +195,19 @@ const EVSIM = (() => {
 
   /* ---------- in the page: a worker made from this file's own code ---------- */
   function start(o, opts, onTick) { // returns { stop }; onTick(stats, done, totals). Runs on several workers at once
-    const J = job(o), src = `const TCN=${J.TCN};const core=${core.toString()};onmessage=e=>{const{J,n,seed}=e.data;postMessage(core(J,n,seed))}`, url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+    const J = job(o), src = `const TCN=${J.TCN};const core=${core.toString()};onmessage=e=>{const{J,n,seed,ci}=e.data;const r=core(J,n,seed);r.ci=ci;postMessage(r)}`, url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
     const k = Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 2) - 1)), ws = [], want = opts.rounds || 50e6, chunk = 250000, t0 = performance.now();
-    let total = null, stopped = false, sent = 0, out = 0, fin = false;
-    const send = w => { if (stopped || sent >= want) return false; const n = Math.min(chunk, want - sent); sent += n; out++; w.postMessage({ J, n, seed: opts.seed ? (opts.seed + Math.imul(sent / chunk | 0, 7919)) >>> 0 : (Math.random() * 4294967295) >>> 0 }); return true }; // a fixed seed gives every run the same cards, for comparisons
+    const parts = []; let total = null, stopped = false, sent = 0, out = 0, fin = false;
+    const send = w => { if (stopped || sent >= want) return false; const n = Math.min(chunk, want - sent); sent += n; out++; w.postMessage({ J, n, ci: Math.ceil(sent / chunk), seed: opts.seed ? (opts.seed + Math.imul(Math.ceil(sent / chunk), 7919)) >>> 0 : (Math.random() * 4294967295) >>> 0 }); return true }; // a fixed seed gives every run the same cards, for comparisons
     const now = () => { if (!total) return null; const s = stats(total, opts.perHour, opts.bank, opts.shoeMin); s.ms = performance.now() - t0; s.workers = k; return s };
-    const finish = () => { if (fin) return; fin = true; for (const w of ws) w.terminate(); URL.revokeObjectURL(url); onTick(now(), true, total) }; // once, and at once: Stop doesn't wait for chunks in flight
+    const finish = () => { if (fin) return; fin = true; for (const w of ws) w.terminate(); URL.revokeObjectURL(url); onTick(now(), true, total, parts) }; // once, and at once: Stop doesn't wait for chunks in flight
     for (let i = 0; i < k; i++) { const w = new Worker(url); ws.push(w); w.onerror = () => { stopped = true; finish() }
-      w.onmessage = e => { if (fin) return; out--; total = merge(total, e.data); const s = now();
+      w.onmessage = e => { if (fin) return; out--; parts[e.data.ci] = { n: e.data.seen, w: e.data.sumW, w2: e.data.sumW2 }; total = merge(total, e.data); const s = now();
         if (opts.target && s.perHourSe <= opts.target && total.seen > 2e6) stopped = true;
         if (!send(w) && !out) finish(); else onTick(s, false, total) } }
     for (const w of ws) send(w);
     return { stop() { stopped = true; finish() } }
   }
-  return { job, core, merge, stats, reprice, suggest, start, table, rep, CODE }
+  return { job, core, merge, stats, reprice, suggest, start, table, rep, CODE, setCE }
 })();
 if (typeof module !== 'undefined') module.exports = EVSIM;
