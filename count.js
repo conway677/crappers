@@ -88,10 +88,13 @@ const CNT = (() => {
   const drillOp = d => more(d) ? '≥' : '<';
 
   /* ---------- bet spread ----------
-     Rows: below 0, then TC 0 to 12 (12 means 12 and up). A half count uses the row below it (+2.5 bets the +2 row).
+     Rows (17): -4 and below, -3, -2, -1, then TC 0 to 12 (12 means 12 and up). A half count uses the row below it (+2.5 bets
+     the +2 row, -0.5 the -1 row). Saved 14-row spreads (below 0, 0 to 12) are widened with rows14to17.
      A row holds an amount a hand, 'min' (the table minimum) or blank. 0 means sit out (wong out). Blank rows aren't graded.
      Each row also says how many hands to play there: 1 or 2. */
-  const spreadRow = tc => tc < 0 ? 0 : 1 + Math.min(12, Math.floor(tc));
+  const ROWS = 17, spreadRow = tc => { const f = Math.floor(tc); return f < 0 ? (f <= -4 ? 0 : 4 + f) : 4 + Math.min(12, f) };
+  const rowName = i => i === 0 ? '−4 and below' : i === 16 ? '+12 and up' : 'TC ' + (i < 4 ? '−' + (4 - i) : i === 4 ? '0' : '+' + (i - 4));
+  const rows14to17 = (a, fill) => !Array.isArray(a) ? a : a.length === 14 ? [a[0], a[0], a[0], a[0], ...a.slice(1)] : a.length < 17 ? [...a, ...Array(17 - a.length).fill(fill)] : a;
   const spreadBet = (sp, tc, min) => { const v = sp && sp[spreadRow(tc)]; if (v === 'min') return min ?? null; return v === '' || v == null || isNaN(v) ? null : +v };
   const spreadHands = (hs, tc) => hs && hs[spreadRow(tc)] === 2 ? 2 : 1;
 
@@ -140,6 +143,6 @@ const CNT = (() => {
     return { cards: rnd(2) ? [card(a), card(b)] : [card(b), card(a)], up }
   }
 
-  return { HILO, tag, rc, divisors, half, tcs, grades, parse, indexCount, play, insIndex, words, sgn, spreadRow, spreadBet, spreadHands, QUIZ, quizPlan, quizNow, SEG, SEGNAME, drillItems, cellItem, drillHand, drillVerb, drillOp, NAMES, DCOL, TABLES };
+  return { HILO, tag, rc, divisors, half, tcs, grades, parse, indexCount, play, insIndex, words, sgn, ROWS, spreadRow, rowName, rows14to17, spreadBet, spreadHands, QUIZ, quizPlan, quizNow, SEG, SEGNAME, drillItems, cellItem, drillHand, drillVerb, drillOp, NAMES, DCOL, TABLES };
 })();
 if (typeof module !== 'undefined') module.exports = CNT;

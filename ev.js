@@ -34,12 +34,12 @@ const EVSIM = (() => {
           min, est ('auto', 'half', 'quarter', 'exact'), mode ('whole', 'trunc', 'floor'), others (other players, 0 to 6), wongOut (true: sit out where the spread says 0, false: bet min there) } */
   function job(o) {
     const S = o.S, R = { decks: o.R.decks, h17: !!o.R.h17, das: !!o.R.das, ls: !!o.R.ls, rsa: !!o.R.rsa }, sys = S || C.HILO;
-    const bet = new Float64Array(14), hands = new Int8Array(14);
-    for (let i = 0; i < 14; i++) { const v = o.spread ? o.spread[i] : ''; bet[i] = v === 'min' || v === '' || v == null ? o.min : +v === 0 ? (o.wongOut ? 0 : o.min) : +v; hands[i] = o.hands && o.hands[i] === 2 ? 2 : 1 }
+    const bet = new Float64Array(17), hands = new Int8Array(17);
+    for (let i = 0; i < 17; i++) { const v = o.spread ? o.spread[i] : ''; bet[i] = v === 'min' || v === '' || v == null ? o.min : +v === 0 ? (o.wongOut ? 0 : o.min) : +v; hands[i] = o.hands && o.hands[i] === 2 ? 2 : 1 }
     const tags = new Float64Array(11); for (let v = 1; v <= 10; v++) tags[v] = sys.tags[v === 1 ? 0 : v === 10 ? 9 : v - 1];
     const est = o.est === 'auto' ? (R.decks > 2 ? 'half' : 'quarter') : o.est;
     return { decks: R.decks, h17: R.h17 ? 1 : 0, das: R.das ? 1 : 0, ls: R.ls ? 1 : 0, rsa: R.rsa ? 1 : 0, cut: Math.round(o.R.pen * 52), bj: o.bj || 1.5, bet, hands, tags,
-      est: est === 'quarter' ? 4 : est === 'half' ? 2 : 0, /* 0: exact decks left */ mode: o.mode === 'whole' ? 0 : o.mode === 'floor' ? 2 : o.mode === 'wfloor' ? 3 : 1, ins: S ? C.insIndex(S, R.decks) : 99, others: o.others || 0, seat: o.seat === false ? 0 : 1, peek10: o.peek10 === false ? 0 : 1,
+      est: est === 'quarter' ? 4 : est === 'half' ? 2 : 0, /* 0: exact decks left */ mode: o.mode === 'whole' ? 0 : o.mode === 'floor' ? 2 : o.mode === 'wfloor' ? 3 : 1, ins: S ? C.insIndex(S, R.decks) : 99, others: o.others || 0, seat: o.seat === false ? 0 : 1, peek10: o.peek10 === false ? 0 : 1, dbl: o.dbl | 0, first: o.first ? 1 : 0, tcs: o.tcs ? 1 : 0, hm: o.hm == null ? 1 : o.hm | 0, delay: Math.max(0, o.delay | 0), mid: o.mid ? 1 : 0, /* mid: deck estimate updated with the cards dealt this round before each decision (CVData's count recalculations) */ /* delay: after you wong out, sit out at least this many rounds (CVData's reentry delay); a shuffle lets you back in */ /* other players' cards in your playing count: 0 counted when dealt; 1 counted when that player's hand is played (CVData face up); 2 pitched: face down until they bust, show a blackjack, split or the round ends */ /* doubling: 0 any two cards, 1 hard 9-11, 2 hard 10-11 */
       act: table(S, R), basic: table(null, R), TCMIN, TCN }
   }
 
@@ -51,53 +51,63 @@ const EVSIM = (() => {
     const N = J.decks * 52, shoe = new Uint8Array(N); let pos = 0, rc = 0, disc = 0, cutHit = false;
     for (let i = 0; i < N; i++) { const r = i % 13; shoe[i] = r >= 9 ? 10 : r + 1 }
     const tg = J.tags, act = J.act, bas = J.basic, TCN = J.TCN, ZERO = -J.TCMIN * 2;
-    const shuffle = () => { for (let i = N - 1; i > 0; i--) { const j = rnd() % (i + 1), x = shoe[i]; shoe[i] = shoe[j]; shoe[j] = x } pos = 1; disc = 1; rc = 0; cutHit = false }; // one card burned, never seen
+    let shoes = 0; const shuffle = () => { shoes++; for (let i = N - 1; i > 0; i--) { const j = rnd() % (i + 1), x = shoe[i]; shoe[i] = shoe[j]; shoe[j] = x } pos = 1; disc = 1; rc = 0; cutHit = false }; // one card burned, never seen
     const draw = () => { if (pos >= N) { shuffle() } const c = shoe[pos++]; if (pos >= J.cut) cutHit = true; return c };
-    const divisor = () => { const r = (N - disc) / 52; if (J.est === 4) return Math.max(.25, Math.round(r * 4) / 4); if (J.est === 2) return Math.max(.5, Math.round(r * 2) / 2); return Math.max(1 / 52, r) };
+    const divisor = (gone = disc) => { /* half-way rounds down, as estimating the discards (CVData) */ const r = (N - gone) / 52; if (J.est === 4) return Math.max(.25, Math.ceil(r * 4 - .5) / 4); if (J.est === 2) return Math.max(.5, Math.ceil(r * 2 - .5) / 2); return Math.max(1 / 52, r) };
     const cut = x => { if (J.mode === 0) return Math.trunc(Math.round(x * 1e6) / 1e6); if (J.mode === 3) return Math.floor(Math.round(x * 1e6) / 1e6); const y = Math.round(x * 2e6) / 1e6; return (J.mode === 2 ? Math.floor(y) : Math.trunc(y)) / 2 };
     const tcIdx = tc => { let k = Math.round(tc * 2) + ZERO; return k < 0 ? 0 : k >= TCN ? TCN - 1 : k };
     // hands: up to 8 for the player (2 spots x 4) plus others; parallel arrays
     const MH = 8 + 6 * 4, hT = new Int8Array(MH), hSoft = new Int8Array(MH), hN = new Int8Array(MH), hV1 = new Int8Array(MH), hPair = new Int8Array(MH), hSplit = new Int8Array(MH), hAces = new Int8Array(MH),
-      hDone = new Int8Array(MH), hBet = new Float64Array(MH), hSur = new Int8Array(MH), hSpot = new Int8Array(MH), hMine = new Int8Array(MH);
+      hDone = new Int8Array(MH), hBet = new Float64Array(MH), hSur = new Int8Array(MH), hSpot = new Int8Array(MH), hMine = new Int8Array(MH), hHid = new Int8Array(MH);
+    let hid = 0; const show = i => { hid -= hHid[i]; hHid[i] = 0 }, hide = (i, v) => { if (J.hm && !hMine[i]) { hHid[i] += tg[v]; hid += tg[v] } };
     let nh = 0;
     const add = (i, v) => { let t = hT[i] + v, s = hSoft[i]; if (v === 1 && !s && t + 10 <= 21) { t += 10; s = 1 } if (t > 21 && s) { t -= 10; s = 0 } hT[i] = t; hSoft[i] = s; if (hN[i] === 0) hV1[i] = v; hN[i]++; hPair[i] = hN[i] === 2 && hV1[i] === v ? 1 : 0; rc += tg[v] };
-    const newHand = (spot, bet, mine) => { const i = nh++; hT[i] = 0; hSoft[i] = 0; hN[i] = 0; hV1[i] = 0; hPair[i] = 0; hSplit[i] = 0; hAces[i] = 0; hDone[i] = 0; hBet[i] = bet; hSur[i] = 0; hSpot[i] = spot; hMine[i] = mine; return i };
+    const newHand = (spot, bet, mine) => { const i = nh++; hT[i] = 0; hSoft[i] = 0; hN[i] = 0; hV1[i] = 0; hPair[i] = 0; hSplit[i] = 0; hAces[i] = 0; hDone[i] = 0; hBet[i] = bet; hSur[i] = 0; hSpot[i] = spot; hMine[i] = mine; hHid[i] = 0; return i };
     const idOf = i => hPair[i] ? 27 + hV1[i] : hSoft[i] ? 18 + hT[i] - 12 : (hT[i] < 4 ? 0 : hT[i] - 4);
     let sumW = 0, sumW2 = 0, sumI = 0, played = 0, seen = 0, insT = 0;
     const tcHist = new Float64Array(TCN), tcWin = new Float64Array(TCN), tcBet = new Float64Array(TCN), tcW2 = new Float64Array(TCN), tcPl = new Float64Array(TCN);
     shuffle();
+    let inT = 1, wait = 0;
     for (let r = 0; r < rounds; r++) {
-      if (cutHit) shuffle();
-      const div = divisor(), tcB = cut(rc / div), row = tcB < 0 ? 0 : 1 + Math.min(12, Math.floor(tcB)), bet = J.bet[row], sit = bet <= 0, myN = sit ? 0 : J.hands[row];
+      if (cutHit) { shuffle(); inT = 1; wait = 0 }
+      const div = divisor(), tcB = cut(rc / div), fl = Math.floor(tcB), row = fl < 0 ? (fl <= -4 ? 0 : 4 + fl) : 4 + Math.min(12, fl), bet = J.bet[row]; // the spread's 17 rows: -4 and below, -3 … +12 and up
+      let sit = bet <= 0;
+      if (sit && inT) { inT = 0; wait = J.delay } // wonging out: the round you leave counts as the first one out
+      if (!inT) { if (wait > 0) { sit = true; wait-- } else if (!sit) inT = 1 }
+      const myN = sit ? 0 : J.hands[row];
       nh = 0; const used0 = pos;
-      for (let k = 0; k < J.others; k++) newHand(10 + k, 0, 0); if (sit && (!J.others || J.seat)) newHand(9, 0, 0); // sitting out: your seat is still dealt (as CVCX counts it) unless others are there and you chose an empty seat
-      const me0 = nh; for (let k = 0; k < myN; k++) newHand(k, bet, 1);
+      // seats: others at first base act before you (you see their hits), or you at first base act before them
+      if (!J.first) for (let k = 0; k < J.others; k++) newHand(10 + k, 0, 0);
+      if (sit && (!J.others || J.seat)) newHand(9, 0, 0); // sitting out: your seat is still dealt (as CVCX counts it) unless others are there and you chose an empty seat
+      const me0 = J.first ? 0 : nh; for (let k = 0; k < myN; k++) newHand(k, bet, 1);
+      if (J.first) for (let k = 0; k < J.others; k++) newHand(10 + k, 0, 0);
       // deal two rounds, dealer up card then hole (hole not seen yet)
-      for (let i = 0; i < nh; i++) add(i, draw()); const up = draw(); rc += tg[up];
-      for (let i = 0; i < nh; i++) add(i, draw()); const hole = draw();
+      hid = 0; for (let i = 0; i < nh; i++) { const c = draw(); add(i, c); hide(i, c) } const up = draw(); rc += tg[up];
+      for (let i = 0; i < nh; i++) { const c = draw(); add(i, c); hide(i, c) } const hole = draw();
       let W = 0, ins = 0;
-      if (up === 1 && myN) { const t = cut(rc / div); if (t >= J.ins) { ins = bet * myN / 2; insT++ } }
+      if (up === 1 && myN) { const t = J.tcs ? tcB : cut((rc - hid) / (J.mid ? divisor(pos) : div)); if (t >= J.ins) { ins = bet * myN / 2; insT++ } }
       const late = !J.peek10 && up === 10 && hole === 1, dBJ = !late && ((up === 1 && hole === 10) || (up === 10 && hole === 1)); // no peek on a ten: the blackjack shows only after everyone plays
       if (dBJ) { rc += tg[hole]; W += ins * 2; for (let i = me0; i < nh; i++) if (!(hN[i] === 2 && hT[i] === 21)) W -= hBet[i] }
       else {
         W -= ins;
         // each hand in turn; a hand of one card (after a split) gets its second card when its turn comes
         for (let i = 0; i < nh; i++) {
-          if (hN[i] === 2 && hT[i] === 21 && !hSplit[i]) { hDone[i] = 2; continue } // natural
+          if (J.hm === 1) show(i); // CVData: a hand's cards are seen once its turn comes
+          if (hN[i] === 2 && hT[i] === 21 && !hSplit[i]) { hDone[i] = 2; show(i); continue } // natural (turned up at once)
           for (; ;) {
             if (hN[i] === 1) { add(i, draw()); if (hAces[i] && !(J.rsa && hV1[i] === 1 && hN[i] === 2 && hPair[i])) { hDone[i] = 1; break } }
-            if (hT[i] >= 21) { hDone[i] = 1; break }
+            if (hT[i] >= 21) { hDone[i] = 1; if (hT[i] > 21) show(i); break }
             let spot = 0; for (let j = 0; j < nh; j++) if (hSpot[j] === hSpot[i]) spot++;
-            const two = hN[i] === 2, f = (two && (!hSplit[i] || J.das) ? 1 : 0) | (two && !hSplit[i] && J.ls ? 2 : 0) | (two && hPair[i] && spot < 4 ? 4 : 0);
+            const two = hN[i] === 2, f = (two && (!hSplit[i] || J.das) && (!J.dbl || (!hSoft[i] && hT[i] <= 11 && hT[i] >= (J.dbl === 2 ? 10 : 9))) ? 1 : 0) | (two && !hSplit[i] && J.ls ? 2 : 0) | (two && hPair[i] && spot < 4 ? 4 : 0);
             if (hAces[i]) { if (f & 4) { /* resplit aces */ } else { hDone[i] = 1; break } }
-            const tc = hMine[i] ? cut(rc / div) : 0, a = (hMine[i] ? act : bas)[((idOf(i) * 10 + (up - 1)) * TCN + (hMine[i] ? tcIdx(tc) : ZERO)) * 8 + f];
+            const tc = hMine[i] ? (J.tcs ? tcB : cut((rc - hid) / (J.mid ? divisor(pos) : div))) : 0, /* tcs: decide with the count from the start of the round */ a = (hMine[i] ? act : bas)[((idOf(i) * 10 + (up - 1)) * TCN + (hMine[i] ? tcIdx(tc) : ZERO)) * 8 + f];
             if (a === 0) { hDone[i] = 1; break }
             if (a === 1) { add(i, draw()); continue }
-            if (a === 2) { hBet[i] *= 2; add(i, draw()); hDone[i] = 1; break }
+            if (a === 2) { hBet[i] *= 2; const c = draw(); add(i, c); if (J.hm === 2) hide(i, c); hDone[i] = 1; break } // pitched: a double card goes face down
             if (a === 4) { hSur[i] = 1; hDone[i] = 1; break }
             // split: this hand keeps its first card, a new hand right after it takes the second
-            const v = hV1[i], j = nh; for (let x = nh; x > i + 1; x--) { hT[x] = hT[x - 1]; hSoft[x] = hSoft[x - 1]; hN[x] = hN[x - 1]; hV1[x] = hV1[x - 1]; hPair[x] = hPair[x - 1]; hSplit[x] = hSplit[x - 1]; hAces[x] = hAces[x - 1]; hDone[x] = hDone[x - 1]; hBet[x] = hBet[x - 1]; hSur[x] = hSur[x - 1]; hSpot[x] = hSpot[x - 1]; hMine[x] = hMine[x - 1] }
-            nh = j + 1; const k = i + 1; hBet[k] = hBet[i]; hSpot[k] = hSpot[i]; hMine[k] = hMine[i]; hDone[k] = 0; hSur[k] = 0;
+            show(i); const v = hV1[i], j = nh; for (let x = nh; x > i + 1; x--) { hT[x] = hT[x - 1]; hSoft[x] = hSoft[x - 1]; hN[x] = hN[x - 1]; hV1[x] = hV1[x - 1]; hPair[x] = hPair[x - 1]; hSplit[x] = hSplit[x - 1]; hAces[x] = hAces[x - 1]; hDone[x] = hDone[x - 1]; hBet[x] = hBet[x - 1]; hSur[x] = hSur[x - 1]; hSpot[x] = hSpot[x - 1]; hMine[x] = hMine[x - 1]; hHid[x] = hHid[x - 1] }
+            nh = j + 1; const k = i + 1; hBet[k] = hBet[i]; hSpot[k] = hSpot[i]; hMine[k] = hMine[i]; hDone[k] = 0; hSur[k] = 0; hHid[k] = 0;
             for (const x of [i, k]) { hT[x] = v === 1 ? 11 : v; hSoft[x] = v === 1 ? 1 : 0; hN[x] = 1; hV1[x] = v; hPair[x] = 0; hSplit[x] = 1; hAces[x] = v === 1 ? 1 : 0 }
           }
         }
@@ -114,15 +124,32 @@ const EVSIM = (() => {
       seen++; if (myN) { played++; sumW += W; sumW2 += W * W; sumI += bet * myN; const k = tcIdx(tcB); tcHist[k]++; tcWin[k] += W; tcBet[k] += bet * myN; tcPl[k]++; tcW2[k] += (W / bet) * (W / bet) }
       else { const k = tcIdx(tcB); tcHist[k]++ }
     }
-    return { seen, played, sumW, sumW2, sumI, insT, tcHist, tcWin, tcBet, tcW2, tcPl }
+    return { seen, played, sumW, sumW2, sumI, insT, shoes, tcHist, tcWin, tcBet, tcW2, tcPl }
   }
 
-  function merge(a, b) { if (!a) return b; const o = { seen: a.seen + b.seen, played: a.played + b.played, sumW: a.sumW + b.sumW, sumW2: a.sumW2 + b.sumW2, sumI: a.sumI + b.sumI, insT: a.insT + b.insT, tcHist: a.tcHist.slice(), tcWin: a.tcWin.slice(), tcBet: a.tcBet.slice(), tcW2: a.tcW2.slice(), tcPl: a.tcPl.slice() }; for (let i = 0; i < o.tcHist.length; i++) for (const k of ['tcHist', 'tcWin', 'tcBet', 'tcW2', 'tcPl']) o[k][i] += b[k][i]; return o }
+  function merge(a, b) { if (!a) return b; const o = { shoes: (a.shoes || 0) + (b.shoes || 0), seen: a.seen + b.seen, played: a.played + b.played, sumW: a.sumW + b.sumW, sumW2: a.sumW2 + b.sumW2, sumI: a.sumI + b.sumI, insT: a.insT + b.insT, tcHist: a.tcHist.slice(), tcWin: a.tcWin.slice(), tcBet: a.tcBet.slice(), tcW2: a.tcW2.slice(), tcPl: a.tcPl.slice() }; for (let i = 0; i < o.tcHist.length; i++) for (const k of ['tcHist', 'tcWin', 'tcBet', 'tcW2', 'tcPl']) o[k][i] += b[k][i]; return o }
   // the numbers people use: per round observed (sitting out counts as a round at $0)
-  function stats(t, perHour, bank) {
+  function stats(t, perHour, bank, shoeMin) {
+    if (shoeMin > 0 && t.shoes) perHour = (t.seen / t.shoes) * 60 / shoeMin; // a timed shoe (shuffle to shuffle) and the rounds a shoe the sim counted
     const n = t.seen, ev = t.sumW / n, sd = Math.sqrt(Math.max(0, t.sumW2 / n - ev * ev)), se = sd / Math.sqrt(n), avgBet = t.sumI / n, avgPlayed = t.played ? t.sumI / t.played : 0, /* like CVCX: average over every round, sat-out rounds at $0 */ edge = t.sumI ? t.sumW / t.sumI : 0;
     const di = sd ? 1000 * ev / sd : 0, n0 = ev > 0 ? (sd / ev) ** 2 : Infinity, ror = ev > 0 && bank ? Math.exp(-2 * ev * bank / (sd * sd)) : ev > 0 ? null : 1;
-    return { rounds: n, played: t.played, ev, se, sd, avgBet, avgPlayed, n0Rounds: n0, edge, edgeSe: avgBet ? se / avgBet : 0, perHour: ev * perHour, perHourSe: se * perHour, sdHour: sd * Math.sqrt(perHour), di, score: di > 0 ? di * di : 0, n0, n0Hours: n0 / perHour, ror, insT: t.insT }
+    return { rounds: n, played: t.played, ev, se, sd, avgBet, avgPlayed, n0Rounds: n0, edge, edgeSe: avgBet ? se / avgBet : 0, perHour: ev * perHour, perHourSe: se * perHour, sdHour: sd * Math.sqrt(perHour), di, score: di > 0 ? di * di : 0, n0, n0Hours: n0 / perHour, ror, insT: t.insT, perShoe: t.shoes ? n / t.shoes : 0, rph: perHour }
+  }
+
+  /* ---------- new bets on a finished sim, without running it again (as CVCX does with its custom bets) ----------
+     t: the sim's totals; bet0, hands0: what it bet at each spread row (0: -4 and below, 1-3: -3 to -1, 4: TC 0 … 16: +12 and up);
+     bet, hands: the bets to try. Exact while the rows played and the hands stay the same. A new bet on a row the sim
+     sat out can't be priced (unpriced); sitting out a row it played changes the shoe a little (approx). */
+  const rowOf = i => { const f = Math.floor((i - 80) / 2); return f < 0 ? (f <= -4 ? 0 : 4 + f) : 4 + Math.min(12, f) };
+  function reprice(t, bet0, hands0, bet, hands, perHour, bank, shoeMin) {
+    const R = Array.from({ length: 17 }, () => ({ h: 0, p: 0, w: 0, w2: 0 }));
+    for (let i = 0; i < t.tcHist.length; i++) { const r = R[rowOf(i)]; r.h += t.tcHist[i]; r.p += t.tcPl[i]; r.w += t.tcWin[i]; r.w2 += t.tcW2[i] }
+    let sumW = 0, sumW2 = 0, sumI = 0, played = 0, unpriced = [], approx = false, handsChanged = false;
+    for (let r = 0; r < 17; r++) { const x = R[r], b = +bet[r] || 0, b0 = +bet0[r] || 0, h = hands[r] === 2 ? 2 : 1, h0 = hands0[r] === 2 ? 2 : 1;
+      if (b > 0 && !x.p && x.h) unpriced.push(r); if (b > 0 && x.p && h !== h0) handsChanged = true; if (!(b > 0) && x.p) approx = true;
+      if (!(b > 0) || !x.p || !b0) continue; const k = b / b0; sumW += x.w * k; sumW2 += x.w2 * b * b; sumI += b * h0 * x.p; played += x.p }
+    const st = stats({ seen: t.seen, played, sumW, sumW2, sumI, insT: t.insT, shoes: t.shoes }, perHour, bank, shoeMin);
+    st.unpriced = unpriced; st.approx = approx; st.handsChanged = handsChanged; return st
   }
 
   /* ---------- in the page: a worker made from this file's own code ---------- */
@@ -131,7 +158,7 @@ const EVSIM = (() => {
     const k = Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 2) - 1)), ws = [], want = opts.rounds || 50e6, chunk = 250000, t0 = performance.now();
     let total = null, stopped = false, sent = 0, out = 0, fin = false;
     const send = w => { if (stopped || sent >= want) return false; const n = Math.min(chunk, want - sent); sent += n; out++; w.postMessage({ J, n, seed: (Math.random() * 4294967295) >>> 0 }); return true };
-    const now = () => { if (!total) return null; const s = stats(total, opts.perHour, opts.bank); s.ms = performance.now() - t0; s.workers = k; return s };
+    const now = () => { if (!total) return null; const s = stats(total, opts.perHour, opts.bank, opts.shoeMin); s.ms = performance.now() - t0; s.workers = k; return s };
     const finish = () => { if (fin) return; fin = true; for (const w of ws) w.terminate(); URL.revokeObjectURL(url); onTick(now(), true, total) }; // once, and at once: Stop doesn't wait for chunks in flight
     for (let i = 0; i < k; i++) { const w = new Worker(url); ws.push(w); w.onerror = () => { stopped = true; finish() }
       w.onmessage = e => { if (fin) return; out--; total = merge(total, e.data); const s = now();
@@ -140,6 +167,6 @@ const EVSIM = (() => {
     for (const w of ws) send(w);
     return { stop() { stopped = true; finish() } }
   }
-  return { job, core, merge, stats, start, table, rep, CODE }
+  return { job, core, merge, stats, reprice, start, table, rep, CODE }
 })();
 if (typeof module !== 'undefined') module.exports = EVSIM;
