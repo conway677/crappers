@@ -39,7 +39,7 @@ const EVSIM = (() => {
     const tags = new Float64Array(11); for (let v = 1; v <= 10; v++) tags[v] = sys.tags[v === 1 ? 0 : v === 10 ? 9 : v - 1];
     const est = o.est === 'auto' ? (R.decks > 2 ? 'half' : 'quarter') : o.est;
     return { decks: R.decks, h17: R.h17 ? 1 : 0, das: R.das ? 1 : 0, ls: R.ls ? 1 : 0, rsa: R.rsa ? 1 : 0, cut: Math.round(o.R.pen * 52), bj: o.bj || 1.5, bet, hands, tags,
-      est: est === 'quarter' ? 4 : est === 'half' ? 2 : 0, /* 0: exact decks left */ mode: o.mode === 'whole' ? 0 : o.mode === 'floor' ? 2 : o.mode === 'wfloor' ? 3 : 1, ins: S ? C.insIndex(S, R.decks) : 99, others: o.others || 0,
+      est: est === 'quarter' ? 4 : est === 'half' ? 2 : 0, /* 0: exact decks left */ mode: o.mode === 'whole' ? 0 : o.mode === 'floor' ? 2 : o.mode === 'wfloor' ? 3 : 1, ins: S ? C.insIndex(S, R.decks) : 99, others: o.others || 0, seat: o.seat === false ? 0 : 1, peek10: o.peek10 === false ? 0 : 1,
       act: table(S, R), basic: table(null, R), TCMIN, TCN }
   }
 
@@ -64,20 +64,20 @@ const EVSIM = (() => {
     const newHand = (spot, bet, mine) => { const i = nh++; hT[i] = 0; hSoft[i] = 0; hN[i] = 0; hV1[i] = 0; hPair[i] = 0; hSplit[i] = 0; hAces[i] = 0; hDone[i] = 0; hBet[i] = bet; hSur[i] = 0; hSpot[i] = spot; hMine[i] = mine; return i };
     const idOf = i => hPair[i] ? 27 + hV1[i] : hSoft[i] ? 18 + hT[i] - 12 : (hT[i] < 4 ? 0 : hT[i] - 4);
     let sumW = 0, sumW2 = 0, sumI = 0, played = 0, seen = 0, insT = 0;
-    const tcHist = new Float64Array(TCN), tcWin = new Float64Array(TCN);
+    const tcHist = new Float64Array(TCN), tcWin = new Float64Array(TCN), tcBet = new Float64Array(TCN), tcW2 = new Float64Array(TCN), tcPl = new Float64Array(TCN);
     shuffle();
     for (let r = 0; r < rounds; r++) {
       if (cutHit) shuffle();
       const div = divisor(), tcB = cut(rc / div), row = tcB < 0 ? 0 : 1 + Math.min(12, Math.floor(tcB)), bet = J.bet[row], sit = bet <= 0, myN = sit ? 0 : J.hands[row];
       nh = 0; const used0 = pos;
-      for (let k = 0; k < J.others; k++) newHand(10 + k, 0, 0); if (sit && !J.others) newHand(9, 0, 0); // sitting out: someone still plays the round
+      for (let k = 0; k < J.others; k++) newHand(10 + k, 0, 0); if (sit && (!J.others || J.seat)) newHand(9, 0, 0); // sitting out: your seat is still dealt (as CVCX counts it) unless others are there and you chose an empty seat
       const me0 = nh; for (let k = 0; k < myN; k++) newHand(k, bet, 1);
       // deal two rounds, dealer up card then hole (hole not seen yet)
       for (let i = 0; i < nh; i++) add(i, draw()); const up = draw(); rc += tg[up];
       for (let i = 0; i < nh; i++) add(i, draw()); const hole = draw();
       let W = 0, ins = 0;
       if (up === 1 && myN) { const t = cut(rc / div); if (t >= J.ins) { ins = bet * myN / 2; insT++ } }
-      const dBJ = (up === 1 && hole === 10) || (up === 10 && hole === 1);
+      const late = !J.peek10 && up === 10 && hole === 1, dBJ = !late && ((up === 1 && hole === 10) || (up === 10 && hole === 1)); // no peek on a ten: the blackjack shows only after everyone plays
       if (dBJ) { rc += tg[hole]; W += ins * 2; for (let i = me0; i < nh; i++) if (!(hN[i] === 2 && hT[i] === 21)) W -= hBet[i] }
       else {
         W -= ins;
@@ -102,26 +102,27 @@ const EVSIM = (() => {
           }
         }
         rc += tg[hole]; let dT = up + hole, dS = (up === 1 || hole === 1) ? 1 : 0; if (dS) dT += 10;
+        if (late) { for (let i = me0; i < nh; i++) { if (!hMine[i]) continue; if (!(hDone[i] === 2)) W -= hSur[i] ? hBet[i] / 2 : hBet[i] } } else {
         let live = false; for (let i = 0; i < nh; i++) if (!hSur[i] && hT[i] <= 21 && hDone[i] !== 2) { live = true; break }
         if (live) for (; ;) { if (dT > 17 || dT === 17 && !(dS && J.h17)) break; const c = draw(); rc += tg[c]; dT += c; if (c === 1 && !dS && dT + 10 <= 21) { dT += 10; dS = 1 } if (dT > 21 && dS) { dT -= 10; dS = 0 } }
         for (let i = me0; i < nh; i++) {
           if (!hMine[i]) continue; const b = hBet[i];
           if (hDone[i] === 2) W += b * J.bj; else if (hSur[i]) W -= b / 2; else if (hT[i] > 21) W -= b; else if (dT > 21 || hT[i] > dT) W += b; else if (hT[i] < dT) W -= b;
         }
-      }
+      } }
       disc += pos - used0; if (pos < used0) disc = pos; // a reshuffle in the middle of a round
-      seen++; if (myN) { played++; sumW += W; sumW2 += W * W; sumI += bet * myN; const k = tcIdx(tcB); tcHist[k]++; tcWin[k] += W }
+      seen++; if (myN) { played++; sumW += W; sumW2 += W * W; sumI += bet * myN; const k = tcIdx(tcB); tcHist[k]++; tcWin[k] += W; tcBet[k] += bet * myN; tcPl[k]++; tcW2[k] += (W / bet) * (W / bet) }
       else { const k = tcIdx(tcB); tcHist[k]++ }
     }
-    return { seen, played, sumW, sumW2, sumI, insT, tcHist, tcWin }
+    return { seen, played, sumW, sumW2, sumI, insT, tcHist, tcWin, tcBet, tcW2, tcPl }
   }
 
-  function merge(a, b) { if (!a) return b; const o = { seen: a.seen + b.seen, played: a.played + b.played, sumW: a.sumW + b.sumW, sumW2: a.sumW2 + b.sumW2, sumI: a.sumI + b.sumI, insT: a.insT + b.insT, tcHist: a.tcHist.slice(), tcWin: a.tcWin.slice() }; for (let i = 0; i < o.tcHist.length; i++) { o.tcHist[i] += b.tcHist[i]; o.tcWin[i] += b.tcWin[i] } return o }
+  function merge(a, b) { if (!a) return b; const o = { seen: a.seen + b.seen, played: a.played + b.played, sumW: a.sumW + b.sumW, sumW2: a.sumW2 + b.sumW2, sumI: a.sumI + b.sumI, insT: a.insT + b.insT, tcHist: a.tcHist.slice(), tcWin: a.tcWin.slice(), tcBet: a.tcBet.slice(), tcW2: a.tcW2.slice(), tcPl: a.tcPl.slice() }; for (let i = 0; i < o.tcHist.length; i++) for (const k of ['tcHist', 'tcWin', 'tcBet', 'tcW2', 'tcPl']) o[k][i] += b[k][i]; return o }
   // the numbers people use: per round observed (sitting out counts as a round at $0)
   function stats(t, perHour, bank) {
-    const n = t.seen, ev = t.sumW / n, sd = Math.sqrt(Math.max(0, t.sumW2 / n - ev * ev)), se = sd / Math.sqrt(n), avgBet = t.played ? t.sumI / t.played : 0, edge = t.sumI ? t.sumW / t.sumI : 0;
+    const n = t.seen, ev = t.sumW / n, sd = Math.sqrt(Math.max(0, t.sumW2 / n - ev * ev)), se = sd / Math.sqrt(n), avgBet = t.sumI / n, avgPlayed = t.played ? t.sumI / t.played : 0, /* like CVCX: average over every round, sat-out rounds at $0 */ edge = t.sumI ? t.sumW / t.sumI : 0;
     const di = sd ? 1000 * ev / sd : 0, n0 = ev > 0 ? (sd / ev) ** 2 : Infinity, ror = ev > 0 && bank ? Math.exp(-2 * ev * bank / (sd * sd)) : ev > 0 ? null : 1;
-    return { rounds: n, played: t.played, ev, se, sd, avgBet, edge, edgeSe: avgBet ? se / avgBet : 0, perHour: ev * perHour, perHourSe: se * perHour, sdHour: sd * Math.sqrt(perHour), di, score: di > 0 ? di * di : 0, n0, n0Hours: n0 / perHour, ror, insT: t.insT }
+    return { rounds: n, played: t.played, ev, se, sd, avgBet, avgPlayed, n0Rounds: n0, edge, edgeSe: avgBet ? se / avgBet : 0, perHour: ev * perHour, perHourSe: se * perHour, sdHour: sd * Math.sqrt(perHour), di, score: di > 0 ? di * di : 0, n0, n0Hours: n0 / perHour, ror, insT: t.insT }
   }
 
   /* ---------- in the page: a worker made from this file's own code ---------- */
@@ -130,13 +131,14 @@ const EVSIM = (() => {
     const k = Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 2) - 1)), ws = [], want = opts.rounds || 50e6, chunk = 250000, t0 = performance.now();
     let total = null, stopped = false, sent = 0, out = 0, fin = false;
     const send = w => { if (stopped || sent >= want) return false; const n = Math.min(chunk, want - sent); sent += n; out++; w.postMessage({ J, n, seed: (Math.random() * 4294967295) >>> 0 }); return true };
-    const end = () => { if (fin) return; fin = true; for (const w of ws) w.terminate(); URL.revokeObjectURL(url) };
-    for (let i = 0; i < k; i++) { const w = new Worker(url); ws.push(w); w.onerror = () => { stopped = true; end(); onTick(null, true, null) }
-      w.onmessage = e => { out--; total = merge(total, e.data); const s = stats(total, opts.perHour, opts.bank); s.ms = performance.now() - t0; s.workers = k;
-        const enough = opts.target && s.perHourSe <= opts.target && total.seen > 2e6; if (enough) stopped = true;
-        if (!send(w) && !out) { end(); onTick(s, true, total) } else if (!fin) onTick(s, false, total) } }
+    const now = () => { if (!total) return null; const s = stats(total, opts.perHour, opts.bank); s.ms = performance.now() - t0; s.workers = k; return s };
+    const finish = () => { if (fin) return; fin = true; for (const w of ws) w.terminate(); URL.revokeObjectURL(url); onTick(now(), true, total) }; // once, and at once: Stop doesn't wait for chunks in flight
+    for (let i = 0; i < k; i++) { const w = new Worker(url); ws.push(w); w.onerror = () => { stopped = true; finish() }
+      w.onmessage = e => { if (fin) return; out--; total = merge(total, e.data); const s = now();
+        if (opts.target && s.perHourSe <= opts.target && total.seen > 2e6) stopped = true;
+        if (!send(w) && !out) finish(); else onTick(s, false, total) } }
     for (const w of ws) send(w);
-    return { stop() { stopped = true; if (!out) { end() } } }
+    return { stop() { stopped = true; finish() } }
   }
   return { job, core, merge, stats, start, table, rep, CODE }
 })();
