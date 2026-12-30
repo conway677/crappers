@@ -38,7 +38,7 @@ const EVSIM = (() => {
     for (let i = 0; i < 17; i++) { const v = o.spread ? o.spread[i] : ''; bet[i] = v === 'min' || v === '' || v == null ? o.min : +v === 0 ? (o.wongOut ? 0 : o.min) : +v; hands[i] = o.hands && o.hands[i] === 2 ? 2 : 1 }
     const tags = new Float64Array(11); for (let v = 1; v <= 10; v++) tags[v] = sys.tags[v === 1 ? 0 : v === 10 ? 9 : v - 1];
     const est = o.est === 'auto' ? (R.decks > 2 ? 'half' : 'quarter') : o.est;
-    return { decks: R.decks, h17: R.h17 ? 1 : 0, das: R.das ? 1 : 0, ls: R.ls ? 1 : 0, rsa: R.rsa ? 1 : 0, cut: Math.round(o.R.pen * 52), bj: o.bj || 1.5, bet, hands, tags,
+    return { decks: R.decks, h17: R.h17 ? 1 : 0, das: R.das ? 1 : 0, ls: R.ls ? 1 : 0, rsa: R.rsa ? 1 : 0, cut: +o.rps > 0 ? R.decks * 52 : Math.round(o.R.pen * 52), rps: +o.rps > 0 ? +o.rps : 0, bj: o.bj || 1.5, bet, hands, tags,
       est: est === 'quarter' ? 4 : est === 'half' ? 2 : 0, /* 0: exact decks left */ mode: o.mode === 'whole' ? 0 : o.mode === 'floor' ? 2 : o.mode === 'wfloor' ? 3 : 1, ins: S ? C.insIndex(S, R.decks) : 99, others: o.others || 0, seat: o.seat === false ? 0 : 1, peek10: o.peek10 === false ? 0 : 1, dbl: o.dbl | 0, first: o.first ? 1 : 0, tcs: o.tcs ? 1 : 0, hm: o.hm == null ? 1 : o.hm | 0, delay: Math.max(0, o.delay | 0), mid: o.mid ? 1 : 0, /* mid: deck estimate updated with the cards dealt this round before each decision (CVData's count recalculations) */ /* delay: after you wong out, sit out at least this many rounds (CVData's reentry delay); a shuffle lets you back in */ /* other players' cards in your playing count: 0 counted when dealt; 1 counted when that player's hand is played (CVData face up); 2 pitched: face down until they bust, show a blackjack, split or the round ends */ /* doubling: 0 any two cards, 1 hard 9-11, 2 hard 10-11 */
       act: table(S, R), basic: table(null, R), TCMIN, TCN,
       /* mistakes, as chances: a bet one row too low (eB) or too high (eH), an index play missed (basic played instead), insurance the wrong way, the count off by one for a round */
@@ -54,7 +54,7 @@ const EVSIM = (() => {
     const N = J.decks * 52, shoe = new Uint8Array(N); let pos = 0, rc = 0, disc = 0, cutHit = false;
     for (let i = 0; i < N; i++) { const r = i % 13; shoe[i] = r >= 9 ? 10 : r + 1 }
     const tg = J.tags, act = J.act, bas = J.basic, TCN = J.TCN, ZERO = -J.TCMIN * 2;
-    let shoes = 0; const shuffle = () => { shoes++; for (let i = N - 1; i > 0; i--) { const j = rnd() % (i + 1), x = shoe[i]; shoe[i] = shoe[j]; shoe[j] = x } pos = 1; disc = 1; rc = 0; cutHit = false }; // one card burned, never seen
+    let shoes = 0; const shuffle = () => { shoes++; for (let i = N - 1; i > 0; i--) { const j = rnd() % (i + 1), x = shoe[i]; shoe[i] = shoe[j]; shoe[j] = x } pos = 1; disc = 1; rc = 0; cutHit = false; rd = 0 }; let rd = 0; // rd: rounds since the shuffle (for a fixed number of rounds a deal) // one card burned, never seen
     const draw = () => { if (pos >= N) { shuffle() } const c = shoe[pos++]; if (pos >= J.cut) cutHit = true; return c };
     const divisor = (gone = disc) => { /* half-way rounds down, as estimating the discards (CVData) */ const r = (N - gone) / 52; if (J.est === 4) return Math.max(.25, Math.ceil(r * 4 - .5) / 4); if (J.est === 2) return Math.max(.5, Math.ceil(r * 2 - .5) / 2); return Math.max(1 / 52, r) };
     const cut = x => { if (J.mode === 0) return Math.trunc(Math.round(x * 1e6) / 1e6); if (J.mode === 3) return Math.floor(Math.round(x * 1e6) / 1e6); const y = Math.round(x * 2e6) / 1e6; return (J.mode === 2 ? Math.floor(y) : Math.trunc(y)) / 2 };
@@ -72,7 +72,8 @@ const EVSIM = (() => {
     shuffle();
     let inT = 1, wait = 0;
     for (let r = 0; r < rounds; r++) {
-      if (cutHit) { shuffle(); inT = 1; wait = 0 }
+      if (cutHit || (J.rps && rd >= J.rps)) { shuffle(); inT = 1; wait = 0 }
+      rd++;
       const div = divisor(), tcB = cut(rc / div), sh = J.eC && ern() < J.eC ? (ern() < .5 ? -1 : 1) : 0, fl = Math.floor(tcB + sh); let row = fl < 0 ? (fl <= -4 ? 0 : 4 + fl) : 4 + Math.min(12, fl); // the spread's 17 rows: -4 and below, -3 … +12 and up
       if (J.eB || J.eH) { const u = ern(); if (u < J.eB) row = Math.max(0, row - 1); else if (u < J.eB + J.eH) row = Math.min(16, row + 1) } const bet = J.bet[row];
       let sit = bet <= 0;
@@ -166,6 +167,21 @@ const EVSIM = (() => {
      reaches the target. Rows the sim sat out stay out, and each row keeps the sim's hands. */
   // the spread with the highest SCORE whose risk of ruin stays at or under o.ror. Rows you sit out stay at 0; counts that lose bet the table minimum.
   // Starts from the Kelly shape (bet ∝ edge ÷ variance) at the best scale, then moves one row at a time while SCORE goes up.
+  // an easy-to-remember spread: the minimum below a count, then the same $ step for every true count above it, up to a cap
+  function simple(t, bet0, hands0, o) {
+    const R = Array.from({ length: 17 }, () => ({ p: 0 })); for (let i = 0; i < t.tcHist.length; i++) R[rowOf(i)].p += t.tcPl[i];
+    const min = o.min, top = Math.max(min, Math.min(o.max || 1e9, min * (o.spread || 1e9))), chip = Math.max(1, o.chip || 1), ph = o.perHour || 100;
+    const sat = R.map((r, i) => !r.p || !(+bet0[i] > 0)); // rows you sit out stay out
+    const price = b => reprice(t, bet0, hands0, b, hands0, ph, o.bank), ok = s => s.ev > 0 && s.ror != null && s.ror <= o.ror;
+    let best = null, safest = null;
+    for (let k = 0; k <= 4; k++) for (let m = 1; m <= 40; m++) { const S = chip * m; if (S < min / 2 || S > top) continue;
+      for (let cT = k; cT <= 12; cT++) { const cap = Math.min(top, Math.max(min, S * (cT - k + 1))); if (cT < 12 && S * (cT - k + 1) > top) break;
+        const b = Array.from({ length: 17 }, (_, i) => { if (sat[i]) return +bet0[i] || 0; const tc = i - 4; if (i < 4 || tc < k) return min; return Math.max(min, Math.min(cap, S * (tc - k + 1))) });
+        const s = price(b); if (s.ev > 0 && (!safest || s.ror < safest.s.ror)) safest = { b, s, k, S, cap, cT };
+        if (ok(s) && (!best || s.score > best.s.score + 1e-9)) best = { b, s, k, S, cap, cT } } }
+    const g = best || safest; if (!g) return { none: true };
+    return { bet: g.b, s: g.s, short: !best, k: g.k, step: g.S, cap: g.cap, capTC: g.cT }
+  }
   function suggest(t, bet0, hands0, o) {
     const R = Array.from({ length: 17 }, () => ({ p: 0, w: 0, w2: 0 }));
     for (let i = 0; i < t.tcHist.length; i++) { const r = R[rowOf(i)]; r.p += t.tcPl[i]; r.w += t.tcWin[i]; r.w2 += t.tcW2[i] }
@@ -208,6 +224,6 @@ const EVSIM = (() => {
     for (const w of ws) send(w);
     return { stop() { stopped = true; finish() } }
   }
-  return { job, core, merge, stats, reprice, suggest, start, table, rep, CODE, setCE }
+  return { job, core, merge, stats, reprice, suggest, simple, start, table, rep, CODE, setCE }
 })();
 if (typeof module !== 'undefined') module.exports = EVSIM;
